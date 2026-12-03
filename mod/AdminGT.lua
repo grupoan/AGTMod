@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(56)
-script_version("2.5.5")
+script_version_number(57)
+script_version("2.5.6")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -312,6 +312,80 @@ local REPORT_QUEUE_SIZE = 100
 local QUEUE_CLEAR_HOLD = 5000
 local queueClearHold = nil
 local VIDA_CONFIRM_WINDOW = 2000
+
+-- Diagnostic only: network callback buffers data; IO and notices run in main.
+local rptColorDebug={enabled=false,queue={},seen={},dropped=0,
+	root=(os.getenv("LOCALAPPDATA") or os.getenv("TEMP") or ".").."\\AdminGT\\RPTCores"}
+function rptColorDebug.capture(color,text)
+	if not rptColorDebug.enabled or type(text)~="string" then return end
+	local clean=text:gsub("{%x+}","")
+	if not clean:match("^%s*%[ReportSystem%]") then return end
+	if #rptColorDebug.queue>=64 then rptColorDebug.dropped=rptColorDebug.dropped+1;return end
+	local number=tonumber(color)
+	local base=number and number==number and number>-math.huge and number<math.huge
+		and string.format("0x%08X",math.floor(number)%4294967296) or "desconhecida"
+	local inline={}
+	for value in text:gmatch("{(%x+)}") do
+		if (#value==6 or #value==8) and #inline<12 then inline[#inline+1]="#"..value:upper() end
+	end
+	rptColorDebug.queue[#rptColorDebug.queue+1]={time=os.date("%Y-%m-%d %H:%M:%S"),base=base,
+		inline=#inline>0 and table.concat(inline,",") or "nenhuma",text=text:gsub("[%c]"," "):sub(1,2048),summary=clean:gsub("[%c]"," "):sub(1,80)}
+end
+function rptColorDebug.process(force)
+	local debug=rptColorDebug
+	if #debug.queue==0 then return end
+	local now=require("lib.BulletTrack.obs_codec").tick()
+	if not force and debug.lastPoll and require("lib.BulletTrack.obs_codec").elapsed(now,debug.lastPoll)<(debug.diskWarning and 5000 or 250) then return end
+	debug.lastPoll=now
+	local lines={}
+	for _,entry in ipairs(debug.queue) do
+		lines[#lines+1]="["..entry.time.."] color="..entry.base.." inline="..entry.inline.." | "..u8(entry.text).."\n"
+	end
+	local file=io.open(debug.root.."\\RPTCores.log","ab")
+	local written,closed
+	if file then written=file:write(table.concat(lines));closed=file:close() end
+	if not written or not closed then
+		if not debug.diskWarning then
+			debug.diskWarning=true
+			sampAddChatMessage("{8c8c8c}AdminGT RPT: {FF6B6B}Falha ao salvar cores. Amostras pendentes serao tentadas novamente.",-1)
+		end
+		return
+	end
+	debug.diskWarning=nil
+	for _,entry in ipairs(debug.queue) do
+		print("[AdminGT RPTCores] color="..entry.base.." inline="..entry.inline.." | "..entry.text)
+		local signature=entry.base.."|"..entry.inline
+		if not debug.seen[signature] then
+			debug.seen[signature]=true
+			sampAddChatMessage("{8c8c8c}AdminGT RPT: {FFFFFF}Cor recebida="..entry.base.." | tags="..entry.inline,-1)
+			sampAddChatMessage("{8c8c8c}Amostra RPT: {FFFFFF}"..entry.summary,-1)
+		end
+	end
+	debug.queue={}
+	if debug.dropped>0 then
+		print("[AdminGT RPTCores] Limite do buffer: "..debug.dropped.." amostras descartadas.")
+		debug.dropped=0
+	end
+end
+function rptColorDebug.command(args)
+	local lower=args:lower()
+	if lower~="rptcores" and lower~="rptcores on" and lower~="rptcores off" then return false end
+	local debug=rptColorDebug
+	local enabled=lower=="rptcores on" or (lower=="rptcores" and not debug.enabled)
+	if enabled then
+		local ok=pcall(function()require("lib.BulletTrack.github_io").mkdir(debug.root)end)
+		local probe=ok and io.open(debug.root.."\\RPTCores.log","ab")
+		if not probe then sampAddChatMessage("{8c8c8c}AdminGT RPT: {FF6B6B}Nao foi possivel abrir o log de cores.",-1);return true end
+		probe:close();debug.seen={};debug.enabled=true;debug.lastPoll=nil
+		sampAddChatMessage("{8c8c8c}AdminGT RPT: {FFFFFF}Depuracao ATIVADA. Aguarde um RPT roxo e um vermelho. /agt rptcores off encerra.",-1)
+	else
+		debug.enabled=false;debug.process(true)
+		sampAddChatMessage("{8c8c8c}AdminGT RPT: {FFFFFF}Depuracao DESATIVADA. O log foi preservado.",-1)
+	end
+	print("[AdminGT RPTCores] "..(enabled and "Ativada" or "Desativada").." | "..debug.root.."\\RPTCores.log")
+	return true
+end
+
 
 local function reportedPlayerId(text)
     if type(text) ~= "string" then return nil end
@@ -1087,6 +1161,7 @@ local function processIpLookups()
 end
 
 function var_0_2.onServerMessage(color, text)
+	rptColorDebug.capture(color,text)
 	if not modEnabled then return end
 	if modules.PrintShare then printShare:receive(text) end
 	if modules.Voice then voice:receive(text) end
@@ -1862,7 +1937,7 @@ local function drawModHud()
 		{keybinds:label("media"), "Toque: print | Segure: voz"}
 	}
 	if privateRuntime then table.insert(commands,2,privateRuntime:shortcut(keybinds)) end
-	local title, version = "AdminGT", "2.5.5 | ADMIN"
+	local title, version = "AdminGT", "2.5.6 | ADMIN"
 	local footer = "/agt config    /agt modotiro    /agt cf"
 
 	-- A largura acompanha o texto, limitada a uma faixa da tela.
@@ -1955,6 +2030,7 @@ function main()
 		if keybinds.restoreRequested then keybinds.restoreRequested=nil;keysChanged=keybinds:restore(SaveToINI) or keysChanged end
 		if keysChanged then F11:reset();hotkeysNeedRelease=true;queueClearHold=nil;hotkeyCodes=keybinds:codes() end
 		gradeCF:update()
+		rptColorDebug.process()
 		processAdminRuntime()
 		processObsBridge()
 		processEventUploads()
@@ -2295,6 +2371,7 @@ function Register_CMD()
 			main_window_state.v = wasShooting or not main_window_state.v
 			return
 		end
+		if rptColorDebug.command(args) then return end
 		if args:lower()=="modotiro" then
 			setShootingMode(not shootingMode)
 			main_window_state.v=true
@@ -2766,6 +2843,7 @@ end
 
 function onScriptTerminate(script, quitGame)
 	if script == thisScript() then
+		rptColorDebug.process(true)
 		cf:close("script encerrado")
 		gradeCF:cancel("script encerrado")
 		voice:close()

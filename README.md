@@ -2,6 +2,10 @@
 
 Agenda semanal e atualizações da **versão normal** do mod de administração para GTA Torcidas / MoonLoader.
 
+## Depuração da cor do ReportSystem
+
+Use `/agt rptcores on` para capturar as cores e `/agt rptcores off` para encerrar. `/agt rptcores` alterna o estado. O diagnóstico inicia desligado e não muda filtros, prioridade ou leitura dos RPTs. A cada nova combinação de cores, o chat exibe o código de 32 bits recebido e as tags de cor presentes no texto. Todas as amostras ficam em `%LOCALAPPDATA%\AdminGT\RPTCores\RPTCores.log`, para comparar com o roxo e o vermelho vistos no jogo. O log fica apenas no computador.
+
 ## Configurar teclas (notebooks e numpad)
 
 Em `/agt config`, abra **Teclas e atalhos**. Cada função possui dois botões de tecla. Clique no botão que deseja alterar e pressione a nova tecla; a outra alternativa continua disponível. Esc cancela; Backspace remove somente a tecla daquele botão. O mod recusa teclas já usadas por outra função e salva as escolhas em `MoonLoader/config/BulletTrack/Settings.ini`, seção Keybinds. O botão Restaurar teclas padrão repõe o esquema original.
