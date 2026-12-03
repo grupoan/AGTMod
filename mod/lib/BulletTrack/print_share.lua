@@ -297,7 +297,7 @@ function Share:draw(sw, sh, interactive)
                 if #self.notice == 0 then self.cursor = false end
             end
         else
-            ui.TextUnformatted(self.encode('F12 para clicar em Exibir'))
+            ui.TextUnformatted(self.encode((self.cursorLabel and self.cursorLabel()or'F12')..' para clicar em Exibir'))
         end
     end
     ui.End()

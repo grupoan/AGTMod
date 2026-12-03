@@ -2,6 +2,12 @@
 
 Agenda semanal e atualizações da **versão normal** do mod de administração para GTA Torcidas / MoonLoader.
 
+## Configurar teclas (notebooks e numpad)
+
+Em `/agt config`, abra **Teclas e atalhos**. Cada função possui dois botões de tecla. Clique no botão que deseja alterar e pressione a nova tecla; a outra alternativa continua disponível. Esc cancela; Backspace remove somente a tecla daquele botão. O mod recusa teclas já usadas por outra função e salva as escolhas em `MoonLoader/config/BulletTrack/Settings.ini`, seção Keybinds. O botão Restaurar teclas padrão repõe o esquema original.
+
+As duas opções são atalhos alternativos, não uma combinação de teclas. Os padrões com números mantêm teclado normal e numpad. A função de mídia aceita duas alternativas e mantém toque para print e segurar para áudio. Os nomes mostrados no painel e nos avisos acompanham a configuração. O Enter normal e o Enter do numpad são tratados separadamente. Atalhos não executam ações enquanto o chat ou menus de entrada estiverem abertos.
+
 ## Menu reduzido e modo tiro
 
 O mod inicia sempre com o modo tiro desabilitado. `/agt` e `/agt config` abrem o menu reduzido; o painel lateral também esconde os dados de disparos e armas. `/agt modotiro` alterna para a interface completa, mostrando ajustes de trajetórias, no-reload e tiros por parede, além dos dados de arma, pente e recarga. Digitar `/agt` retorna ao modo reduzido. Essa escolha controla a apresentação e não altera os módulos de detecção habilitados.

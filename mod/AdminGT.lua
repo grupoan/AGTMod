@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(55)
-script_version("2.5.4")
+script_version_number(56)
+script_version("2.5.5")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -32,6 +32,7 @@ do
 	if ok and type(feature)=="table" and feature.apiVersion==1 and type(feature.new)=="function" then optionalAuto=feature end
 end
 local F11 = require("lib.BulletTrack.f11_gesture").new()
+local keybinds = require("lib.BulletTrack.f11_gesture").newBindings()
 local weaponMonitor = WeaponMonitor.new(function() return 0 end)
 local weaponMonitorReady = false
 local noReloadHistory = require("lib.BulletTrack.noreload_history").new()
@@ -69,14 +70,14 @@ local moduleOptions = {
 	{"Sprint", "Detecção de corrida contínua"},
 	{"Wallshots", "Detecção de tiros através de parede"},
 	{"Obs", "Gravação automática no OBS"},
-	{"GeoIP", "Consulta de IP e envio no @ (Enter do numpad)"},
-	{"EventPrints", "Prints de eventos (/ do numpad)"},
+	{"GeoIP", "Consulta de IP e envio no @"},
+	{"EventPrints", "Prints de eventos (inicio / fim)"},
 	{"ForumEvents", "Atualizar confrontos no forum", false},
 	{"AgendaCF", "Agenda CF: painel compacto (/agt cf)"},
 	{"ModUpdates", "Atualizacao automatica pelo GitHub"},
 	{"PrintShare", "Compartilhar e receber prints"},
-	{"Voice", "Mensagens de voz no @ (segurar F11)"},
-	{"AdminKeys", "Atalhos administrativos (0 a 9 e ponto)"},
+	{"Voice", "Mensagens de voz no @ (segurar tecla de midia)"},
+	{"AdminKeys", "Atalhos administrativos (teclas configuraveis)"},
 	{"GradeCF", "Criar as tres grades do CF (/agt gradecf)"}
 }
 if optionalAuto then table.insert(moduleOptions, 3, optionalAuto.option) end
@@ -86,6 +87,7 @@ for _, option in ipairs(moduleOptions) do defaultModules[option[1]] = option[3] 
 local var_0_5 = var_0_1.load({
 	Modules = defaultModules,
 	VoiceSettings = {ActivationRevision = 0},
+	Keybinds = {},
 	Me = {
 		ColorPedAFK = 1828657947,
 		PolygonType = 50,
@@ -128,6 +130,8 @@ for _, option in ipairs(moduleOptions) do
 	if type(modules[key]) ~= "boolean" then modules[key] = option[3] ~= false end
 end
 if not optionalAuto then modules.AutoOlhar=false end
+keybinds:load(var_0_5.Keybinds,optionalAuto and optionalAuto.bindings)
+var_0_5.Keybinds=keybinds.values
 local function activateVoiceDefaults()
 	local settings=type(var_0_5.VoiceSettings)=="table" and var_0_5.VoiceSettings or {}
 	var_0_5.VoiceSettings=settings
@@ -150,6 +154,8 @@ end)
 local voice = VoiceMessage.new(function(message)
 	sampAddChatMessage("{8c8c8c}AdminGT Voz: {FFFFFF}" .. message, -1)
 end)
+voice.keyLabel=function()return keybinds:label("media")end
+printShare.cursorLabel=function()return keybinds:label("cursor")end
 local voiceFocused = true
 local cf = CFPanel.new(var_0_3, u8, function(message)
     sampAddChatMessage("{8c8c8c}AdminGT CF: {FFCB77}" .. message, -1)
@@ -752,8 +758,8 @@ local function requestVida()
 		return
 	end
 	vidaConfirm = {id = profile.id, at = now}
-	sampAddChatMessage(string.format("{8c8c8c}AdminGT: {FFCB77}Aperte 9 de novo em %g s para confirmar /vida %d 0 (%s).",
-		VIDA_CONFIRM_WINDOW / 1000, profile.id, profile.nickname), -1)
+	sampAddChatMessage(string.format("{8c8c8c}AdminGT: {FFCB77}Aperte %s de novo em %g s para confirmar /vida %d 0 (%s).",
+		keybinds:label("vida"), VIDA_CONFIRM_WINDOW / 1000, profile.id, profile.nickname), -1)
 end
 
 -- Avisa no chat da administracao qual denuncia esta sendo atendida.
@@ -777,7 +783,7 @@ local function olharNextReport()
 		-- A fila move cada alvo para o fim ao receber um RPT: mais recente primeiro.
 		local entry = table.remove(reportQueue)
 		if sampIsPlayerConnected(entry.id) then
-			print("[AdminGT] Tecla * escolheu o ID " .. entry.id .. " da fila.")
+			print("[AdminGT] Atalho de RPT escolheu o ID " .. entry.id .. " da fila.")
 			pendingTargets = {{id = entry.id, info = entry.info, repeatCurrent = false}}
 			lastObservationCommand = nil
 			sampAddChatMessage(string.format("{8c8c8c}AdminGT: {FFFFFF}Olhando denuncia da fila: %s [%d] (%dx).",
@@ -801,7 +807,8 @@ if optionalAuto then
 		clear=function()pendingTargets={};lastObservationCommand=nil end,
 		enqueue=function(id,info,repeatCurrent)pendingTargets[#pendingTargets+1]={id=id,info=info,repeatCurrent=repeatCurrent} end,
 		message=function(text)sampAddChatMessage("{8c8c8c}AutoOlhar: {FFFFFF}"..text,-1)end,
-		register=function(name,callback)sampRegisterChatCommand(name,callback)end
+		register=function(name,callback)sampRegisterChatCommand(name,callback)end,
+		keyLabel=function(id)return keybinds:label(id)end
 	})
 	if ok and type(extension)=="table" then privateRuntime=extension
 	else
@@ -860,7 +867,7 @@ local function updateObservedCountdown()
 	countdown.lastSentAt = now
 	if nextValue == 0 then
 		countdown.finished = true
-		sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Contagem /ad finalizada: 0. Aperte 9 duas vezes para /vida ID 0.", -1)
+		sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Contagem /ad finalizada: 0. Aperte "..keybinds:label("vida").." duas vezes para /vida ID 0.", -1)
 	end
 end
 
@@ -931,7 +938,7 @@ local function setModEnabled(enabled)
 	countdown = nil
 	main_window_state.v = false
 	clearTrackedBullets()
-	local status = enabled and "Mod ativado." or "Mod desativado. DEL para reativar."
+	local status = enabled and "Mod ativado." or "Mod desativado. "..keybinds:label("toggle").." para reativar."
 	sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}" .. status, -1)
 end
 
@@ -941,18 +948,15 @@ local VERIP_WAIT = 15
 
 function onWindowMessage(msg, wparam, lparam)
 	if msg == 0x0008 or (msg == 0x001C and wparam == 0) then
-		voiceFocused = false
-		F11:reset()
-		voice:reset()
+		voiceFocused=false;F11:reset();voice:reset();keybinds:resetInput()
+		keybinds.waiting=nil;keybinds.pending=nil
 	elseif msg == 0x0007 or (msg == 0x001C and wparam ~= 0) then
-		voiceFocused = true
-	elseif voiceFocused and wparam == 0x7A then
-		if msg == 0x0100 and bit.band(lparam, 0x40000000) == 0 then F11:press() end
-		if msg == 0x0101 then F11:release() end
-	end
-	-- WM_KEYDOWN do Enter com o bit de tecla estendida e o Enter do numpad; o Enter normal nao conta.
-	if msg == 0x100 and wparam == 0x0D and bit.band(lparam, 0x1000000) ~= 0 and bit.band(lparam, 0x40000000) == 0 then
-		ipLookup.numpadEnter = true
+		voiceFocused=true
+	elseif voiceFocused then
+		local action=keybinds:onMessage(msg,wparam,lparam)
+		if action=="capture" and type(consumeWindowMessage)=="function" then consumeWindowMessage()
+		elseif action=="media_down" then F11:press()
+		elseif action=="media_up" then F11:release() end
 	end
 end
 
@@ -1363,7 +1367,7 @@ local function startEventPrint(seed)
 			saveEventState()
 			print("[AdminGT] Evento aberto: " .. eventName(event))
 			captureEventPrint(event, "start")
-			eventMessage("Evento " .. eventName(event) .. " aberto. No fim, aperte / (numpad) de novo.")
+			eventMessage("Evento " .. eventName(event) .. " aberto. No fim, aperte "..keybinds:label("event").." de novo.")
 		end)
 		eventPrint.busy, eventPrint.hideHud = false, false
 		if not ok then
@@ -1480,7 +1484,7 @@ local function loadEventState()
 	end
 	if event then
 		resumeUpload(event, "start")
-		eventMessage("Evento " .. eventName(event) .. " (" .. event.day .. ") continua aberto. Aperte / (numpad) para o fim.")
+		eventMessage("Evento " .. eventName(event) .. " (" .. event.day .. ") continua aberto. Aperte "..keybinds:label("event").." para o fim.")
 	end
 	for _, record in ipairs(eventPrint.pending) do
 		resumeUpload(record, "start")
@@ -1542,10 +1546,7 @@ local function setModuleEnabled(key, enabled)
 	end
 end
 
-local hotkeyCodes = {0x2E, 0x31, 0x61, 0x32, 0x62, 0x33, 0x63, 0x6A,
-	0x34, 0x64, 0x35, 0x65, 0x36, 0x66, 0x37, 0x67, 0x38, 0x68, 0x39, 0x69, 0x30, 0x60, 0xBE, 0x6E, 0x6F}
-hotkeyCodes[#hotkeyCodes + 1] = PrintShare.cursorKey
-if optionalAuto then for _,code in ipairs(optionalAuto.keys or {}) do hotkeyCodes[#hotkeyCodes+1]=code end end
+local hotkeyCodes = keybinds:codes()
 local hotkeyDown = {}
 local hotkeysNeedRelease = false
 
@@ -1562,22 +1563,10 @@ local function processAdminKeys()
 	local physicalReader = type(isKeyDown) == "function" and isKeyDown or nil
 	if not physicalReader and type(edgeReader) ~= "function" then return end
 
-	local pressed, anyDown = {}, false
-	-- Le e limpa sempre: um Enter dado no chat ou num dialogo nao fica acumulado.
-	local numpadEnter = ipLookup.numpadEnter
-	ipLookup.numpadEnter = false
-	-- Sempre le TODAS as teclas, inclusive durante a digitacao: nenhuma fica acumulada.
-	for _, code in ipairs(hotkeyCodes) do
-		if physicalReader then
-			local down = inputFlag(physicalReader(code))
-			pressed[code] = down and not hotkeyDown[code]
-			hotkeyDown[code] = down
-			anyDown = anyDown or down
-		else
-			pressed[code] = inputFlag(edgeReader(code))
-			anyDown = anyDown or pressed[code]
-		end
-	end
+	local pressed, held, anyDown = keybinds:sample(physicalReader,edgeReader)
+	hotkeyDown=held
+	local numpadEnter=pressed[0x100D]
+	ipLookup.numpadEnter=false
 
 	if main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or interfaceInputActive(sampIsChatInputActive)
 		or interfaceInputActive(sampIsDialogActive)
@@ -1855,25 +1844,25 @@ local function drawModHud()
 	end
 	local vidaArmed = vidaConfirm and now >= vidaConfirm.at and now - vidaConfirm.at <= VIDA_CONFIRM_WINDOW
 	local commands = {
-		{"DEL", "Liga / desliga o mod"},
-		{"1", "/tapa ID"},
-		{"2", "/slaprt ID"},
-		{"3", "@ Lendo o RPT (adm)"},
-		{"4", "/antirt ID"},
-		{"5", "/slap ID"},
-		{"6", "/testert ID"},
-		{"7", "Aviso /ad com o nick"},
-		{"8", string.format("/ad %d ate 0 (8 cancela)", COUNTDOWN_START)},
-		{"9", vidaArmed and "APERTE 9 DE NOVO" or "/vida ID 0 (aperte 2x)", vidaArmed and warn or white},
-		{"0", "/olhar ID"},
-		{".", "/olhar off"},
-		{"*", "RPT mais recente (segure 5 s: zera)"},
-		{"/", "Print de evento (inicio / fim)"},
-		{"Enter", "/verip ID (IP ou MD5, numpad)"},
-		{"F11", "Toque: print | Segure: voz"}
+		{keybinds:label("toggle"), "Liga / desliga o mod"},
+		{keybinds:label("tapa"), "/tapa ID"},
+		{keybinds:label("slaprt"), "/slaprt ID"},
+		{keybinds:label("notice"), "@ Lendo o RPT (adm)"},
+		{keybinds:label("antirt"), "/antirt ID"},
+		{keybinds:label("slap"), "/slap ID"},
+		{keybinds:label("testert"), "/testert ID"},
+		{keybinds:label("ad"), "Aviso /ad com o nick"},
+		{keybinds:label("countdown"), string.format("/ad %d ate 0 (a tecla cancela)", COUNTDOWN_START)},
+		{keybinds:label("vida"), vidaArmed and "APERTE A TECLA DE NOVO" or "/vida ID 0 (aperte 2x)", vidaArmed and warn or white},
+		{keybinds:label("olhar"), "/olhar ID"},
+		{keybinds:label("olharoff"), "/olhar off"},
+		{keybinds:label("report"), "RPT mais recente (segure 5 s: zera)"},
+		{keybinds:label("event"), "Print de evento (inicio / fim)"},
+		{keybinds:label("ip"), "/verip ID (IP ou MD5)"},
+		{keybinds:label("media"), "Toque: print | Segure: voz"}
 	}
-	if privateRuntime then table.insert(commands,2,privateRuntime:shortcut()) end
-	local title, version = "AdminGT", "2.5.4 | ADMIN"
+	if privateRuntime then table.insert(commands,2,privateRuntime:shortcut(keybinds)) end
+	local title, version = "AdminGT", "2.5.5 | ADMIN"
 	local footer = "/agt config    /agt modotiro    /agt cf"
 
 	-- A largura acompanha o texto, limitada a uma faixa da tela.
@@ -1961,6 +1950,10 @@ function main()
 
 	while true do
 		wait(1)
+		if not main_window_state.v then keybinds.waiting=nil end
+		local keysChanged=keybinds:apply(SaveToINI)
+		if keybinds.restoreRequested then keybinds.restoreRequested=nil;keysChanged=keybinds:restore(SaveToINI) or keysChanged end
+		if keysChanged then F11:reset();hotkeysNeedRelease=true;queueClearHold=nil;hotkeyCodes=keybinds:codes() end
 		gradeCF:update()
 		processAdminRuntime()
 		processObsBridge()
@@ -2045,6 +2038,7 @@ function var_0_3.OnDrawFrame()
 		end
 		var_0_3.TextUnformatted(shootingMode and "Modo tiro: ATIVADO | /agt volta ao menu reduzido."
 			or "Menu reduzido | /agt modotiro abre tiros e armas.")
+		keybinds:draw(var_0_3,SaveToINI)
 		if var_0_3.CollapsingHeader("Agenda CF e atualizacoes") then
 			var_0_3.TextUnformatted("/agt cf: cursor do painel compacto | Expandir: lista da semana")
 			var_0_3.PushTextWrapPos(0)
@@ -2056,9 +2050,9 @@ function var_0_3.OnDrawFrame()
 			if var_0_3.Button("Verificar atualizacao") then updater:check() end
 		end
 		if var_0_3.CollapsingHeader(u8("Compartilhar prints")) then
-			var_0_3.TextUnformatted("F11: toque para enviar um print.")
-			var_0_3.TextUnformatted(u8("Segure F11 para gravar voz, se o módulo estiver ativo."))
-			var_0_3.TextUnformatted("F12 ativa o cursor do aviso ou fecha o visualizador.")
+			var_0_3.TextUnformatted(keybinds:label("media")..": toque para enviar um print.")
+			var_0_3.TextUnformatted(u8("Segure "..keybinds:label("media").." para gravar voz, se o módulo estiver ativo."))
+			var_0_3.TextUnformatted(keybinds:label("cursor").." ativa o cursor do aviso ou fecha o visualizador.")
 		end
 		var_0_3.Separator()
 		if shootingMode then
@@ -2310,7 +2304,7 @@ function Register_CMD()
 		if cf:command(args, modEnabled) then return end
 		if args:lower() == "forum" then forum:open();return end
 		if args:lower()=="cf" or args:lower()=="cf expandir" then
-			if not modEnabled then eventMessage("Ative o mod com DEL antes de abrir a agenda.");return end
+			if not modEnabled then eventMessage("Ative o mod com "..keybinds:label("toggle").." antes de abrir a agenda.");return end
 			if not modules.AgendaCF then setModuleEnabled("AgendaCF",true) end
 			agenda:open(args:lower()=="cf expandir");return
 		end
@@ -2320,7 +2314,7 @@ function Register_CMD()
 			eventMessage(updater:statusText());return
 		end
 		if not modEnabled then
-			sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Mod desativado. Use DEL para reativar.", -1)
+			sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Mod desativado. Use "..keybinds:label("toggle").." para reativar.", -1)
 			return
 		end
 

@@ -104,7 +104,7 @@ function Voice:stopRecording(send)
     end
     self.record = nil
     if type(data) ~= 'string' then return true end
-    if #data < Device.rate then self.message('Segure F11 por pelo menos meio segundo.'); return true end
+    if #data < Device.rate then self.message('Segure '..(self.keyLabel and self.keyLabel()or'F11')..' por pelo menos meio segundo.'); return true end
 
     local path, tempError = CurlJob.tempFile('.wav')
     if not path then self.message(tempError); return true end
@@ -145,7 +145,7 @@ function Voice:startRecording(directory, now)
         return
     end
     self.record = {device = device, started = now}
-    self.message('Gravando. Solte F11 para enviar (ate 20 s).')
+    self.message('Gravando. Solte '..(self.keyLabel and self.keyLabel()or'F11')..' para enviar (ate 20 s).')
 end
 
 function Voice:update(held, enabled, canRecord, directory)
