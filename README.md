@@ -12,6 +12,10 @@ O painel começa **compacto**, com o CF previsto para o horário atual, o próxi
 
 Os horários seguem **Brasília (UTC−3)**. “Atual” significa horário previsto: a lista não confirma o andamento do confronto no servidor. O mod consulta o GitHub a cada dez minutos, guarda cache local e não repete uma agenda vencida na semana seguinte. Não inicia nem encerra eventos sozinho. Ações exigem conexão, mod e prints de eventos ativos; a agenda permite iniciar confrontos do dia, enquanto FIM depende do evento que você abriu.
 
+## Mensagens de voz
+
+F11: toque para enviar um print; segure para gravar áudio e solte para enviar. A versão 2.5.3 ativa a voz uma vez para todos os usuários que atualizarem, inclusive se o INI antigo estiver com `Voice=false`. Após essa ativação, é possível desativar em `/agt config`, e a escolha passa a ser preservada. Todos os destinatários precisam usar uma versão com mensagens de voz e estar com o módulo ativo. O próprio remetente não ouve o retorno do áudio enviado.
+
 ## Atualização automática
 
 O módulo Atualização automática em `/agt config` verifica a release normal ao entrar no jogo e a cada seis horas. Uma nova versão é baixada em segundo plano e conferida por tamanho, SHA-256, versão, caminhos permitidos e compilação da sintaxe Lua. Os arquivos são substituídos **depois que o GTA fecha**, com backup e restauração em caso de falha. Em Program Files, o Windows pode solicitar permissão para o instalador. Se essa permissão for cancelada, ele não fica repetindo a solicitação; use `/agt update` para tentar novamente.

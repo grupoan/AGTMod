@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(53)
-script_version("2.5.2")
+script_version_number(54)
+script_version("2.5.3")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -64,7 +64,7 @@ local moduleOptions = {
 	{"AgendaCF", "Agenda CF: painel compacto (/agt cf)"},
 	{"ModUpdates", "Atualizacao automatica pelo GitHub"},
 	{"PrintShare", "Compartilhar e receber prints"},
-	{"Voice", "Mensagens de voz no @ (segurar F11)", false},
+	{"Voice", "Mensagens de voz no @ (segurar F11)"},
 	{"AdminKeys", "Atalhos administrativos (0 a 9 e ponto)"},
 	{"GradeCF", "Criar as tres grades do CF (/agt gradecf)"}
 }
@@ -74,6 +74,7 @@ for _, option in ipairs(moduleOptions) do defaultModules[option[1]] = option[3] 
 
 local var_0_5 = var_0_1.load({
 	Modules = defaultModules,
+	VoiceSettings = {ActivationRevision = 0},
 	Me = {
 		ColorPedAFK = 1828657947,
 		PolygonType = 50,
@@ -116,6 +117,22 @@ for _, option in ipairs(moduleOptions) do
 	if type(modules[key]) ~= "boolean" then modules[key] = option[3] ~= false end
 end
 if not optionalAuto then modules.AutoOlhar=false end
+local function activateVoiceDefaults()
+	local settings=type(var_0_5.VoiceSettings)=="table" and var_0_5.VoiceSettings or {}
+	var_0_5.VoiceSettings=settings
+	if (tonumber(settings.ActivationRevision) or 0)>=1 then return false end
+	modules.Voice=true
+	settings.ActivationRevision=1
+	local ok,saved=pcall(SaveToINI)
+	if not ok or saved==false then
+		settings.ActivationRevision=0
+		print("[AdminGT Voz] Voz ativada nesta sessao; falha ao salvar a configuracao.")
+	else
+		print("[AdminGT Voz] Mensagens de voz ativadas nesta atualizacao. /agt config permite desativar.")
+	end
+	return true
+end
+
 local printShare = PrintShare.new(var_0_3, u8, function(message)
 	sampAddChatMessage("{8c8c8c}AdminGT Print: {FFFFFF}" .. message, -1)
 end)
@@ -1842,7 +1859,7 @@ local function drawModHud()
 		{"F11", "Toque: print | Segure: voz"}
 	}
 	if privateRuntime then table.insert(commands,2,privateRuntime:shortcut()) end
-	local title, version = "AdminGT", "2.5.2 | ADMIN"
+	local title, version = "AdminGT", "2.5.3 | ADMIN"
 	local footer = "/agt config    /agt ID    /agt videos    /agt gradecf"
 
 	-- A largura acompanha o texto, limitada a uma faixa da tela.
@@ -1917,6 +1934,7 @@ function main()
 
 	sampAddChatMessage(string.format("{8c8c8c}AdminGT: {ffffff}Autor: {8c8c8c}Dima_Fax{ffffff}. Configurações: {8c8c8c}/agt{ffffff}."), 16777215)
 	LoadingINI()
+	activateVoiceDefaults()
 	forum:setEnabled(modEnabled and modules.ForumEvents)
 	agenda:setEnabled(modEnabled and modules.AgendaCF)
 	updater:setEnabled(modules.ModUpdates)
