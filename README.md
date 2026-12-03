@@ -63,6 +63,8 @@ Créditos do script base: Dima_Fax. Integrações e manutenção: projeto AdminG
 
 ## Extensões locais
 
+**Reler RPT do jogador em /olhar** é uma opção pública de `/agt config`, habilitada por padrão. Quando chega uma nova denúncia do jogador que já está sendo observado, o mod envia `/olhar ID` novamente. Ela respeita `/agt rpt todos` e `/agt rpt cf`, exige que o modo espectador esteja confirmado e não troca automaticamente para outro jogador. Desativar essa opção também impede releituras que ainda estavam pendentes.
+
 O código público não contém a implementação das funções pessoais. A presença de um módulo local compatível disponibiliza sua opção; sem esse arquivo, a opção e seus atalhos ficam desativados, inclusive quando um INI antigo os habilitava. O pacote e o atualizador não distribuem nem substituem esse arquivo. O histórico de RPTs e a tecla * para selecionar uma denúncia manualmente funcionam no pacote público.
 
 O módulo local é ignorado pelo Git e é recusado pelo montador de releases. A versão 2.5.2 foi testada com e sem o módulo, incluindo configurações antigas e preservação da leitura manual.

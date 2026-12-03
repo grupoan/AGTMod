@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(59)
-script_version("2.5.8")
+script_version_number(60)
+script_version("2.5.9")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -77,6 +77,7 @@ local moduleOptions = {
 	{"ModUpdates", "Atualizacao automatica pelo GitHub"},
 	{"PrintShare", "Compartilhar e receber prints"},
 	{"Voice", "Mensagens de voz no @ (segurar tecla de midia)"},
+	{"RptReread", "Reler RPT do jogador em /olhar"},
 	{"AdminKeys", "Atalhos administrativos (teclas configuraveis)"},
 	{"GradeCF", "Criar as tres grades do CF (/agt gradecf)"}
 }
@@ -1132,6 +1133,14 @@ function var_0_2.onServerMessage(color, text)
 	if targetId == nil then return end
 
 	info.rptColor=rptFilter.color(color)
+	-- A new eligible report may reread the current confirmed target for everyone.
+	-- This is independent of the optional extension that selects another target.
+	if targetId == watchedPlayerId then
+		if modules.RptReread and spectatorConfirmed and rptFilter.accept(info) then
+			pendingTargets[#pendingTargets+1]={id=targetId,info=info,repeatCurrent=true}
+		end
+		return
+	end
 	if rptFilter.accept(info) and privateRuntime and privateRuntime:onReport(targetId, info) then return end
 	if targetId ~= watchedPlayerId then queueReport(targetId, info) end
 	-- Mantem a mensagem original no chat e nao altera o pacote.
@@ -1781,7 +1790,7 @@ local function processAdminRuntime()
 	if not rptFilter.accept(report.info) then return end
 	local targetId = report.id
 	-- Um report antigo nao deve fazer voltar ao alvo anterior depois de trocar /olhar.
-	if report.repeatCurrent and targetId ~= watchedPlayerId then return end
+	if report.repeatCurrent and (not modules.RptReread or not spectatorConfirmed or targetId ~= watchedPlayerId) then return end
 	local ok, message = pcall(function()
 		if sampIsPlayerConnected(targetId) then
 			sendingObservationCommand = true
@@ -1923,7 +1932,7 @@ local function drawModHud()
 		{keybinds:label("media"), "Toque: print | Segure: voz"}
 	}
 	if privateRuntime then table.insert(commands,2,privateRuntime:shortcut(keybinds)) end
-	local title, version = "AdminGT", "2.5.8 | ADMIN"
+	local title, version = "AdminGT", "2.5.9 | ADMIN"
 	local footer = "/agt config    /agt modotiro    /agt cf"
 
 	-- A largura acompanha o texto, limitada a uma faixa da tela.
