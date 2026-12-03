@@ -38,6 +38,8 @@ F11: toque para enviar um print; segure para gravar áudio e solte para enviar. 
 
 O módulo Atualização automática em `/agt config` verifica a release normal ao entrar no jogo e a cada seis horas. Uma nova versão é baixada em segundo plano e conferida por tamanho, SHA-256, versão, caminhos permitidos e compilação da sintaxe Lua. Os arquivos são substituídos **depois que o GTA fecha**, com backup e restauração em caso de falha. Em Program Files, o Windows pode solicitar permissão para o instalador. Se essa permissão for cancelada, ele não fica repetindo a solicitação; use `/agt update` para tentar novamente.
 
+A consulta informa no chat quando o mod já está atualizado, quando um download começa e quando ocorre uma falha. Durante o download, `/agt config` mostra o arquivo atual e o total. `/agt update` verifica imediatamente ou tenta iniciar novamente o instalador de uma atualização já preparada.
+
 O atualizador aceita somente arquivos Lua da versão normal publicados em releases de `grupoan/AGTMod`. Configurações, contas do fórum, cookies, chaves R2, logs e vídeos não entram na lista de arquivos atualizáveis. O SHA-256 verifica a integridade do download; a origem de confiança é este repositório. A variante é separada e não participa deste canal.
 
 Os dados pessoais e o cache ficam em `%LOCALAPPDATA%\AdminGT\Agenda`, `Forum` e `Updates`. O código funciona no LuaJIT x86 e usa o curl e o PowerShell do Windows; não exige servidor Node ou token GitHub nos computadores dos administradores.

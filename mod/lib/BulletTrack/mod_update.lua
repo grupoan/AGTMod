@@ -9,13 +9,15 @@ function Update.new(options)
   now=options.now or os.time,encodePath=options.encodePath or tostring,enabled=false,status='Atualizacao automatica pelo GitHub.',phase='idle',launch=options.launch},Update)
 end
 function Update:setEnabled(value)self.enabled=value==true end
+function Update:takeNotice()local text=self.notice;self.notice=nil;return text end
 function Update:check()
+ if not self.enabled then self.status='Ative Atualizacao automatica em /agt config.';return false end
  if self.job or self.phase=='ready'or self.phase=='waiting'then return end
- Remote.mkdir(self.root);self.lastCheck=self.now();self.job=Remote.start(Source.manifest,131072)
+ self.notice=nil;Remote.mkdir(self.root);self.lastCheck=self.now();self.job=Remote.start(Source.manifest,131072)
  self.phase='manifest';self.status='Verificando atualizacoes...'
  if not self.job then self:fail('Nao foi possivel iniciar a consulta ao GitHub.')end
 end
-function Update:fail(message)self.job=nil;self.phase='idle';self.status=message..' A versao atual foi preservada.'end
+function Update:fail(message)self.job=nil;self.phase='idle';self.status=message..' A versao atual foi preservada.';self.notice=self.status end
 function Update:nextFile()
  local f=self.manifest.files[self.index]
  if not f then
@@ -24,6 +26,8 @@ function Update:nextFile()
   if not Remote.write(self.stage..'\\plan.json',text)or not Remote.write(self.stage..'\\apply.ps1',Installer)then return self:fail('Falha ao preparar o instalador.')end
   self.phase='ready';self.launchAttempted=false;self.status='Atualizacao '..plan.version..' pronta para instalar ao fechar o GTA.';return
  end
+ self.status=string.format('Baixando AdminGT %s: arquivo %d/%d.',self.manifest.version,self.index,#self.manifest.files)
+ if self.index==1 then self.notice='Nova versao '..self.manifest.version..' encontrada. Baixando '..#self.manifest.files..' arquivos; acompanhe em /agt config.' end
  self.job=Remote.start(f.url,2097152);self.phase='file'
  if not self.job then self:fail('Falha ao iniciar o download.')end
 end
@@ -48,19 +52,20 @@ function Update:install()
  end
  if ok then self.phase='waiting';self.status='Atualizacao agendada. Feche o GTA normalmente para instalar.'
  else self.status='Instalador nao iniciado. Use /agt update para tentar novamente.'end
+ self.notice=self.status
  return ok
 end
 function Update:process()
  if not self.enabled then return end
  if not self.job and self.phase=='idle'and(not self.lastCheck or self.now()-self.lastCheck>=21600)then self:check()end
  if self.job then
-  local finished,body=Remote.poll(self.job,self.phase=='manifest'and 131072 or 2097152)
+  local finished,body,code=Remote.poll(self.job,self.phase=='manifest'and 131072 or 2097152)
   if finished then
    self.job=nil
-   if not body then return self:fail('GitHub indisponivel.')end
+   if not body then return self:fail('Falha no '..(self.phase=='manifest'and 'acesso ao GitHub' or ('download do arquivo '..self.index..'/'..#self.manifest.files))..' (curl '..tostring(code or '?')..'). Tente /agt update novamente.')end
    if self.phase=='manifest'then
     local data=Remote.json(body)
-    if data and data.channel=='normal'and data.version==Source.version then self.phase='idle';self.status='AdminGT '..Source.version..' atualizado.';return end
+    if data and data.channel=='normal'and data.version==Source.version then self.phase='idle';self.status='AdminGT '..Source.version..' ja esta atualizado.';self.notice=self.status;return end
     local valid=Policy.validate(data,Source)
     if not valid then return self:fail('Manifesto sem uma nova versao normal valida.')end
     self.manifest=valid;self.stage=self.root..'\\v'..valid.version:gsub('%.','_');Remote.mkdir(self.stage)
@@ -79,11 +84,11 @@ function Update:process()
  if self.phase=='ready'and not self.launchAttempted then self:install()end
  if self.phase=='waiting'then
   local result=Remote.json(Remote.read(self.stage..'\\result.json',4096))
-  if result and result.status=='failed'then self.phase='ready';self.status='Falha no instalador: '..tostring(result.message)end
+  if result and result.status=='failed'then self.phase='ready';self.status='Falha no instalador: '..tostring(result.message);self.notice=self.status end
  end
 end
 function Update:poll()
- local ok=pcall(self.process,self);if not ok then self:fail('Falha ao preparar a atualizacao.')end
+ local ok,err=pcall(self.process,self);if not ok then print('[AdminGT Update] '..tostring(err));self:fail('Falha ao preparar a atualizacao. Tente /agt update novamente.')end
 end
 function Update:statusText()return self.status end
 return Update
