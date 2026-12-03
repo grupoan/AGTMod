@@ -2,6 +2,10 @@
 
 Agenda semanal e atualizações da **versão normal** do mod de administração para GTA Torcidas / MoonLoader.
 
+## Menu reduzido e modo tiro
+
+O mod inicia sempre com o modo tiro desabilitado. `/agt` e `/agt config` abrem o menu reduzido; o painel lateral também esconde os dados de disparos e armas. `/agt modotiro` alterna para a interface completa, mostrando ajustes de trajetórias, no-reload e tiros por parede, além dos dados de arma, pente e recarga. Digitar `/agt` retorna ao modo reduzido. Essa escolha controla a apresentação e não altera os módulos de detecção habilitados.
+
 ## Usar a agenda
 
 Atualize a instalação normal existente com o ZIP da [última versão](https://github.com/grupoan/AGTMod/releases/latest), copiando o conteúdo para a pasta MoonLoader, e reinicie o GTA. O pacote é uma atualização: mantém as bibliotecas e credenciais da instalação existente.

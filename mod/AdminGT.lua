@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(54)
-script_version("2.5.3")
+script_version_number(55)
+script_version("2.5.4")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -50,6 +50,17 @@ u8 = var_0_4.UTF8
 main_window_state = var_0_3.ImBool(false)
 local trackedPlayerId = nil
 local modEnabled = true
+-- Presentation only. Every script startup begins with the reduced interface.
+local shootingMode = false
+local settingsLayoutChanged = false
+local shootingModules = {Trajectories=true,NoReload=true,Wallshots=true}
+local shootingRows = {Traces=true,Tiros=true,Arma=true,["Cap. pente"]=true,
+	["Recarga GTA"]=true,Sequencia=true,["No-reload"]=true,Parede=true,
+	["NR antes"]=true,["Ultimo NR"]=true}
+local function setShootingMode(enabled)
+	shootingMode = enabled == true
+	settingsLayoutChanged = true
+end
 
 local moduleOptions = {
 	{"Hud", "Painel na tela (HUD)"},
@@ -1821,6 +1832,9 @@ local function drawModHud()
 			or (eventPrint.busy and "fazendo print..." or (#eventPrint.jobs > 0 and ("enviando " .. #eventPrint.jobs .. " print(s)") or "--")),
 			(eventPrint.state or eventPrint.busy or #eventPrint.jobs > 0) and warn or muted}
 	}
+	if not shootingMode then
+		for index=#info,1,-1 do if shootingRows[info[index][1]] then table.remove(info,index) end end
+	end
 	if privateRuntime then table.insert(info,2,privateRuntime:hudRow(watchedPlayerId,good,warn)) end
 	-- Mais recente primeiro.
 	local queue = {}
@@ -1859,8 +1873,8 @@ local function drawModHud()
 		{"F11", "Toque: print | Segure: voz"}
 	}
 	if privateRuntime then table.insert(commands,2,privateRuntime:shortcut()) end
-	local title, version = "AdminGT", "2.5.3 | ADMIN"
-	local footer = "/agt config    /agt ID    /agt videos    /agt gradecf"
+	local title, version = "AdminGT", "2.5.4 | ADMIN"
+	local footer = "/agt config    /agt modotiro    /agt cf"
 
 	-- A largura acompanha o texto, limitada a uma faixa da tela.
 	local infoLabel, keyLabel, queueLabel = 0, 0, 0
@@ -2012,19 +2026,25 @@ function var_0_3.OnDrawFrame()
 
 	if main_window_state.v then
 		var_0_3.SetNextWindowPos(var_0_3.ImVec2(var_2_0 / 2, var_2_1 / 2), var_0_3.Cond.FirstUseEver, var_0_3.ImVec2(0.5, 0.5))
-		var_0_3.SetNextWindowSize(var_0_3.ImVec2(530, 520), var_0_3.Cond.FirstUseEver)
+		var_0_3.SetNextWindowSize(var_0_3.ImVec2(shootingMode and 530 or 500, shootingMode and 520 or 430),
+			settingsLayoutChanged and var_0_3.Cond.Always or var_0_3.Cond.FirstUseEver)
+		settingsLayoutChanged = false
 		local visible = var_0_3.Begin(u8("Configurações | AdminGT por Dima_Fax"), main_window_state)
 		if not visible then var_0_3.End(); return end
 		if var_0_3.CollapsingHeader(u8("Módulos"), var_0_3.TreeNodeFlags.DefaultOpen) then
 			for _, option in ipairs(moduleOptions) do
 				local key, label = option[1], option[2]
-				local checked = var_0_3.ImBool(modules[key])
-				if var_0_3.Checkbox(u8(label), checked) then
-					setModuleEnabled(key, checked.v)
+				if shootingMode or not shootingModules[key] then
+					local checked = var_0_3.ImBool(modules[key])
+					if var_0_3.Checkbox(u8(label), checked) then
+						setModuleEnabled(key, checked.v)
+					end
 				end
 			end
 			var_0_3.TextDisabled(u8("As alterações dos módulos são salvas na hora."))
 		end
+		var_0_3.TextUnformatted(shootingMode and "Modo tiro: ATIVADO | /agt volta ao menu reduzido."
+			or "Menu reduzido | /agt modotiro abre tiros e armas.")
 		if var_0_3.CollapsingHeader("Agenda CF e atualizacoes") then
 			var_0_3.TextUnformatted("/agt cf: cursor do painel compacto | Expandir: lista da semana")
 			var_0_3.PushTextWrapPos(0)
@@ -2041,8 +2061,10 @@ function var_0_3.OnDrawFrame()
 			var_0_3.TextUnformatted("F12 ativa o cursor do aviso ou fecha o visualizador.")
 		end
 		var_0_3.Separator()
-		var_0_3.Text(u8(trackedPlayerId ~= nil and ("Filtro: jogador ID " .. trackedPlayerId) or "Filtro: todos os jogadores"))
-		var_0_3.Text("/agt ID | /agt todos")
+		if shootingMode then
+			var_0_3.Text(u8(trackedPlayerId ~= nil and ("Filtro: jogador ID " .. trackedPlayerId) or "Filtro: todos os jogadores"))
+			var_0_3.Text("/agt ID | /agt todos")
+		end
 		var_0_3.Text("/agt modocf | /agt logcf")
 		var_0_3.Text("Modo CF: " .. (cf.monitor.enabled and "ATIVADO" or "DESATIVADO"))
         local cfStats = cf.monitor:stats()
@@ -2051,6 +2073,7 @@ function var_0_3.OnDrawFrame()
 		var_0_3.Text(watchedPlayerId ~= nil and ("Olhando: ID " .. watchedPlayerId) or "Olhando: nenhum jogador")
 		var_0_3.Separator()
 
+		if shootingMode then
 		if var_0_3.CollapsingHeader(u8("Meus disparos")) then
 			if var_0_3.Checkbox(u8("Ativar rastreamento"), MeBulletActive) then
 				var_0_5.Me.Active = MeBulletActive.v
@@ -2257,6 +2280,7 @@ function var_0_3.OnDrawFrame()
 
 		var_0_3.Separator()
 
+		end -- shooting options
 		if var_0_3.Button(u8("Salvar configurações"), var_0_3.ImVec2(150, 20)) then
 			sampAddChatMessage(string.format("{8c8c8c}AdminGT: {FFFFFF}Configurações salvas."), 16777215)
 			addOneOffSound(0, 0, 0, 1057)
@@ -2272,7 +2296,15 @@ function Register_CMD()
 	sampRegisterChatCommand("agt", function(args)
 		args = tostring(args or ""):match("^%s*(.-)%s*$")
 		if args == "" or args:lower() == "config" then
-			main_window_state.v = not main_window_state.v
+			local wasShooting=shootingMode
+			setShootingMode(false)
+			main_window_state.v = wasShooting or not main_window_state.v
+			return
+		end
+		if args:lower()=="modotiro" then
+			setShootingMode(not shootingMode)
+			main_window_state.v=true
+			sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}" .. (shootingMode and "Modo tiro: interface completa ativada." or "Modo tiro desativado: interface reduzida."),-1)
 			return
 		end
 		if cf:command(args, modEnabled) then return end
@@ -2343,7 +2375,7 @@ function Register_CMD()
 
 		local playerId = args:match("^%d+$") and tonumber(args) or nil
 		if not playerId or playerId > 65534 then
-			sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Use /agt, /agt ID, /agt gradecf, /agt modocf, /agt logcf, /agt forum, /agt cf ou /agt update.", -1)
+			sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Use /agt, /agt ID, /agt gradecf, /agt modocf, /agt logcf, /agt forum, /agt cf, /agt modotiro ou /agt update.", -1)
 			return
 		end
 
