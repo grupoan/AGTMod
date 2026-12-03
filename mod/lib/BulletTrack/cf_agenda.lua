@@ -75,12 +75,16 @@ function Agenda:buttons(selected,small)
  local ui=self.ui;local start,finish=self:permissions(selected)
  local function button(label,allowed,color)
   ui.PushStyleColor(ui.Col.Button,ui.ImVec4(unpack(allowed and color or{0.20,0.22,0.25,1})))
-  local click=ui.Button(label,ui.ImVec2(small and 74 or 145,small and 27 or 32));ui.PopStyleColor()
+  local click=ui.Button(label,ui.ImVec2(small and 74 or 120,small and 27 or 32));ui.PopStyleColor()
   return click and allowed and self.cursor
  end
  if button('INICIO',start,{0.10,0.46,0.24,1})then self.request={stage='start',event=selected}end
  ui.SameLine()
  if button('FIM',finish,{0.68,0.22,0.19,1})then self.request={stage='finish',event=selected}end
+ if not small then
+  ui.SameLine()
+  if button('Cancelar',finish,{0.45,0.33,0.15,1})then self.request={stage='cancel',event=selected}end
+ end
 end
 function Agenda:draw()
  if not self.enabled or not self.window.v then return end

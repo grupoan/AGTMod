@@ -2,9 +2,11 @@
 
 Agenda semanal e atualizações da **versão normal** do mod de administração para GTA Torcidas / MoonLoader.
 
-## Depuração da cor do ReportSystem
+## Filtrar RPTs
 
-Use `/agt rptcores on` para capturar as cores e `/agt rptcores off` para encerrar. `/agt rptcores` alterna o estado. O diagnóstico inicia desligado e não muda filtros, prioridade ou leitura dos RPTs. A cada nova combinação de cores, o chat exibe o código de 32 bits recebido e as tags de cor presentes no texto. Todas as amostras ficam em `%LOCALAPPDATA%\AdminGT\RPTCores\RPTCores.log`, para comparar com o roxo e o vermelho vistos no jogo. O log fica apenas no computador.
+`/agt rpt todos` seleciona denúncias vermelhas e de todas as outras cores. `/agt rpt cf` seleciona apenas as que não sejam vermelhas. O vermelho foi capturado do servidor como `0xFF0000AA` e é comparado pelos canais RGB, sem depender da transparência. O mod não precisa supor que todas as outras cores sejam roxas.
+
+O filtro vale para a fila exibida, a tecla de próximo RPT e as extensões locais de leitura. As mensagens originais continuam aparecendo no chat. Os RPTs vermelhos ficam guardados na fila quando o modo CF está ativo e podem ser selecionados ao voltar para todos; para jogadores com denúncias das duas categorias, o modo CF mostra a contagem, o motivo e a ordem das denúncias não vermelhas. `/agt rpt` mostra o modo atual. A escolha é salva no INI, e o padrão é todos. A depuração temporária de cores foi retirada na 2.5.7.
 
 ## Configurar teclas (notebooks e numpad)
 
@@ -23,6 +25,8 @@ Atualize a instalação normal existente com o ZIP da [última versão](https://
 O painel começa **compacto**, com o CF previsto para o horário atual, o próximo, INÍCIO, FIM e Expandir. Use `/agt cf` para ativar ou soltar o cursor e clicar nos controles. Use **Expandir** para consultar Hoje ou Semana, filtrar CF, X5 e campeonatos e escolher um confronto. `/agt cf expandir` abre diretamente a lista. O painel pode ser arrastado pela barra de título. Feche pelo X ou desative o módulo Agenda CF em `/agt config` para ocultar.
 
 **INÍCIO** usa as equipes e a modalidade selecionadas, envia o `/ad`, captura o print e faz o upload pelo fluxo de eventos já existente. **FIM** encerra apenas o evento aberto correspondente, envia o `/ad` e captura o print final. O TXT semanal continua funcionando; o fórum é atualizado quando a conta estiver vinculada em `/agt forum` e seu módulo estiver ativo. O atalho `/` do numpad continua disponível para eventos manuais.
+
+Na agenda expandida, **Cancelar** descarta o evento aberto selecionado sem enviar AD de fim nem registrar o confronto no TXT ou fórum. Ele exige que a captura do print tenha terminado e também pode ser acionado por `/agt evento cancelar`. Se houver falha ao salvar o cancelamento, o evento continua aberto. Cancelar não apaga o AD de início já enviado nem um print que já foi enviado ao R2.
 
 Os horários seguem **Brasília (UTC−3)**. “Atual” significa horário previsto: a lista não confirma o andamento do confronto no servidor. O mod consulta o GitHub a cada dez minutos, guarda cache local e não repete uma agenda vencida na semana seguinte. Não inicia nem encerra eventos sozinho. Ações exigem conexão, mod e prints de eventos ativos; a agenda permite iniciar confrontos do dia, enquanto FIM depende do evento que você abriu.
 

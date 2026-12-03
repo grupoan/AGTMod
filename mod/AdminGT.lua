@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(57)
-script_version("2.5.6")
+script_version_number(58)
+script_version("2.5.7")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -88,6 +88,7 @@ local var_0_5 = var_0_1.load({
 	Modules = defaultModules,
 	VoiceSettings = {ActivationRevision = 0},
 	Keybinds = {},
+	ReportFilter = {Mode = "todos"},
 	Me = {
 		ColorPedAFK = 1828657947,
 		PolygonType = 50,
@@ -313,77 +314,31 @@ local QUEUE_CLEAR_HOLD = 5000
 local queueClearHold = nil
 local VIDA_CONFIRM_WINDOW = 2000
 
--- Diagnostic only: network callback buffers data; IO and notices run in main.
-local rptColorDebug={enabled=false,queue={},seen={},dropped=0,
-	root=(os.getenv("LOCALAPPDATA") or os.getenv("TEMP") or ".").."\\AdminGT\\RPTCores"}
-function rptColorDebug.capture(color,text)
-	if not rptColorDebug.enabled or type(text)~="string" then return end
-	local clean=text:gsub("{%x+}","")
-	if not clean:match("^%s*%[ReportSystem%]") then return end
-	if #rptColorDebug.queue>=64 then rptColorDebug.dropped=rptColorDebug.dropped+1;return end
-	local number=tonumber(color)
-	local base=number and number==number and number>-math.huge and number<math.huge
-		and string.format("0x%08X",math.floor(number)%4294967296) or "desconhecida"
-	local inline={}
-	for value in text:gmatch("{(%x+)}") do
-		if (#value==6 or #value==8) and #inline<12 then inline[#inline+1]="#"..value:upper() end
-	end
-	rptColorDebug.queue[#rptColorDebug.queue+1]={time=os.date("%Y-%m-%d %H:%M:%S"),base=base,
-		inline=#inline>0 and table.concat(inline,",") or "nenhuma",text=text:gsub("[%c]"," "):sub(1,2048),summary=clean:gsub("[%c]"," "):sub(1,80)}
+-- The red constant was captured from a real ReportSystem packet, not inferred
+-- from the text. Every other packet color belongs to the non-red selection.
+local rptFilter={red='0xFF0000AA',serial=0}
+var_0_5.ReportFilter=type(var_0_5.ReportFilter)=='table' and var_0_5.ReportFilter or {}
+rptFilter.mode=var_0_5.ReportFilter.Mode=='cf' and 'cf' or 'todos'
+var_0_5.ReportFilter.Mode=rptFilter.mode
+function rptFilter.color(value)
+	local number=tonumber(value)
+	if not number or number~=number or number<=-math.huge or number>=math.huge then return nil end
+	return string.format('0x%08X',math.floor(number)%4294967296)
 end
-function rptColorDebug.process(force)
-	local debug=rptColorDebug
-	if #debug.queue==0 then return end
-	local now=require("lib.BulletTrack.obs_codec").tick()
-	if not force and debug.lastPoll and require("lib.BulletTrack.obs_codec").elapsed(now,debug.lastPoll)<(debug.diskWarning and 5000 or 250) then return end
-	debug.lastPoll=now
-	local lines={}
-	for _,entry in ipairs(debug.queue) do
-		lines[#lines+1]="["..entry.time.."] color="..entry.base.." inline="..entry.inline.." | "..u8(entry.text).."\n"
-	end
-	local file=io.open(debug.root.."\\RPTCores.log","ab")
-	local written,closed
-	if file then written=file:write(table.concat(lines));closed=file:close() end
-	if not written or not closed then
-		if not debug.diskWarning then
-			debug.diskWarning=true
-			sampAddChatMessage("{8c8c8c}AdminGT RPT: {FF6B6B}Falha ao salvar cores. Amostras pendentes serao tentadas novamente.",-1)
-		end
-		return
-	end
-	debug.diskWarning=nil
-	for _,entry in ipairs(debug.queue) do
-		print("[AdminGT RPTCores] color="..entry.base.." inline="..entry.inline.." | "..entry.text)
-		local signature=entry.base.."|"..entry.inline
-		if not debug.seen[signature] then
-			debug.seen[signature]=true
-			sampAddChatMessage("{8c8c8c}AdminGT RPT: {FFFFFF}Cor recebida="..entry.base.." | tags="..entry.inline,-1)
-			sampAddChatMessage("{8c8c8c}Amostra RPT: {FFFFFF}"..entry.summary,-1)
-		end
-	end
-	debug.queue={}
-	if debug.dropped>0 then
-		print("[AdminGT RPTCores] Limite do buffer: "..debug.dropped.." amostras descartadas.")
-		debug.dropped=0
-	end
+function rptFilter.accept(info)
+	return rptFilter.mode=='todos' or not info or not rptFilter.isRed(info.rptColor)
 end
-function rptColorDebug.command(args)
-	local lower=args:lower()
-	if lower~="rptcores" and lower~="rptcores on" and lower~="rptcores off" then return false end
-	local debug=rptColorDebug
-	local enabled=lower=="rptcores on" or (lower=="rptcores" and not debug.enabled)
-	if enabled then
-		local ok=pcall(function()require("lib.BulletTrack.github_io").mkdir(debug.root)end)
-		local probe=ok and io.open(debug.root.."\\RPTCores.log","ab")
-		if not probe then sampAddChatMessage("{8c8c8c}AdminGT RPT: {FF6B6B}Nao foi possivel abrir o log de cores.",-1);return true end
-		probe:close();debug.seen={};debug.enabled=true;debug.lastPoll=nil
-		sampAddChatMessage("{8c8c8c}AdminGT RPT: {FFFFFF}Depuracao ATIVADA. Aguarde um RPT roxo e um vermelho. /agt rptcores off encerra.",-1)
-	else
-		debug.enabled=false;debug.process(true)
-		sampAddChatMessage("{8c8c8c}AdminGT RPT: {FFFFFF}Depuracao DESATIVADA. O log foi preservado.",-1)
+function rptFilter.isRed(color)
+	return type(color)=='string' and color:sub(1,8)==rptFilter.red:sub(1,8)
+end
+function rptFilter.view()
+	local visible={}
+	for _,entry in ipairs(reportQueue) do
+		local item=rptFilter.mode=='todos' and entry or entry.cf
+		if item then visible[#visible+1]=item end
 	end
-	print("[AdminGT RPTCores] "..(enabled and "Ativada" or "Desativada").." | "..debug.root.."\\RPTCores.log")
-	return true
+	table.sort(visible,function(a,b)return (a.order or 0)<(b.order or 0) end)
+	return visible
 end
 
 
@@ -652,6 +607,12 @@ local function queueReport(id, info)
 	entry.info = info
 	entry.nickname = cleanPlayerText(info.nickname)
 	entry.reason = cleanPlayerText(info.reason)
+	rptFilter.serial=rptFilter.serial+1;entry.order=rptFilter.serial
+	if not rptFilter.isRed(info.rptColor) then
+		entry.cf=entry.cf or {id=id,count=0}
+		entry.cf.count=entry.cf.count+1;entry.cf.info=info
+		entry.cf.nickname=entry.nickname;entry.cf.reason=entry.reason;entry.cf.order=entry.order
+	end
 	reportQueue[#reportQueue + 1] = entry
 	while #reportQueue > REPORT_QUEUE_SIZE do table.remove(reportQueue, 1) end
 end
@@ -853,9 +814,11 @@ local function sendReportNotice()
 end
 
 local function olharNextReport()
-	while #reportQueue > 0 do
-		-- A fila move cada alvo para o fim ao receber um RPT: mais recente primeiro.
-		local entry = table.remove(reportQueue)
+	local visible=rptFilter.view()
+	while #visible > 0 do
+		-- Read the latest eligible report; excluded colors remain in the backlog.
+		local entry = table.remove(visible)
+		removeQueuedReport(entry.id)
 		if sampIsPlayerConnected(entry.id) then
 			print("[AdminGT] Atalho de RPT escolheu o ID " .. entry.id .. " da fila.")
 			pendingTargets = {{id = entry.id, info = entry.info, repeatCurrent = false}}
@@ -1161,7 +1124,6 @@ local function processIpLookups()
 end
 
 function var_0_2.onServerMessage(color, text)
-	rptColorDebug.capture(color,text)
 	if not modEnabled then return end
 	if modules.PrintShare then printShare:receive(text) end
 	if modules.Voice then voice:receive(text) end
@@ -1169,7 +1131,8 @@ function var_0_2.onServerMessage(color, text)
 	local targetId, info = reportedPlayerId(text)
 	if targetId == nil then return end
 
-	if privateRuntime and privateRuntime:onReport(targetId, info) then return end
+	info.rptColor=rptFilter.color(color)
+	if rptFilter.accept(info) and privateRuntime and privateRuntime:onReport(targetId, info) then return end
 	if targetId ~= watchedPlayerId then queueReport(targetId, info) end
 	-- Mantem a mensagem original no chat e nao altera o pacote.
 end
@@ -1333,7 +1296,7 @@ end
 
 -- Grava a linha quando o fim foi pedido e os dois envios terminaram (com link ou falha).
 local function tryFinishEvent(event)
-	if not event.finished or event.written or (event.retryAt and os.time() < event.retryAt) then return end
+	if event.cancelled or not event.finished or event.written or (event.retryAt and os.time() < event.retryAt) then return end
 	-- Reserva e confirma uma linha por vez, na ordem dos encerramentos.
 	if eventPrint.pending[1] ~= event then return end
 	local startText, endText = eventResult(event, "start"), eventResult(event, "end")
@@ -1494,6 +1457,23 @@ local function onEventKey()
 	end
 end
 
+local function cancelEventPrint()
+	if not modules.EventPrints then eventMessage("Habilite Prints de eventos em /agt.");return false end
+	if eventPrint.busy then eventMessage("Aguarde o print em andamento terminar.");return false end
+	local event=eventPrint.state
+	if not event then eventMessage("Nenhum evento aberto.");return false end
+	eventPrint.state=nil
+	if not saveEventState() then
+		eventPrint.state=event
+		saveEventState()
+		eventMessage("Falha ao salvar o cancelamento. O evento continua aberto.","FF6B6B")
+		return false
+	end
+	event.cancelled=true
+	eventMessage("Evento "..eventName(event).." cancelado. Sem AD de fim e sem registro no TXT/forum.")
+	return true
+end
+
 agenda = Agenda.new(var_0_3, tostring, {
 	getActive=function()
 		local state=eventPrint.state
@@ -1505,6 +1485,7 @@ agenda = Agenda.new(var_0_3, tostring, {
 		local canStart, canFinish=agenda:permissions(selected)
 		if stage=="start" and canStart then agenda.cursor=false;startEventPrint(selected)
 		elseif stage=="finish" and canFinish then agenda.cursor=false;finishEventPrint()
+		elseif stage=="cancel" and canFinish then cancelEventPrint()
 		else eventMessage("Acao indisponivel. Confira o confronto aberto, a data e os modulos de eventos.") end
 	end
 })
@@ -1524,6 +1505,7 @@ local function processEventUploads()
 		if done then
 			table.remove(eventPrint.jobs, index)
 			local event, which = entry.event, entry.which
+			if not event.cancelled then
 			local label = which == "start" and "inicio" or "fim"
 			if entry.job.link then
 				event[which .. "Link"] = entry.job.link
@@ -1536,6 +1518,7 @@ local function processEventUploads()
 			end
 			saveEventState()
 			tryFinishEvent(event)
+			end -- cancelled uploads are drained without publishing event results
 		end
 	end
 	for index = #eventPrint.pending, 1, -1 do tryFinishEvent(eventPrint.pending[index]) end
@@ -1795,6 +1778,7 @@ local function processAdminRuntime()
 	end
 	lastObservationCommand = now
 	local report = table.remove(pendingTargets, 1)
+	if not rptFilter.accept(report.info) then return end
 	local targetId = report.id
 	-- Um report antigo nao deve fazer voltar ao alvo anterior depois de trocar /olhar.
 	if report.repeatCurrent and targetId ~= watchedPlayerId then return end
@@ -1896,21 +1880,23 @@ local function drawModHud()
 			or (eventPrint.busy and "fazendo print..." or (#eventPrint.jobs > 0 and ("enviando " .. #eventPrint.jobs .. " print(s)") or "--")),
 			(eventPrint.state or eventPrint.busy or #eventPrint.jobs > 0) and warn or muted}
 	}
+	table.insert(info,2,{"Filtro RPT",rptFilter.mode=='cf' and "CF (sem vermelhos)" or "TODOS"})
 	if not shootingMode then
 		for index=#info,1,-1 do if shootingRows[info[index][1]] then table.remove(info,index) end end
 	end
 	if privateRuntime then table.insert(info,2,privateRuntime:hudRow(watchedPlayerId,good,warn)) end
-	-- Mais recente primeiro.
+	-- Mais recente primeiro, respeitando o filtro de cores.
+	local visibleReports=rptFilter.view()
 	local queue = {}
-	for index = #reportQueue, 1, -1 do
-		local entry = reportQueue[index]
+	for index = #visibleReports, 1, -1 do
+		local entry = visibleReports[index]
 		queue[#queue + 1] = {tostring(entry.id), string.format("%s x%d - %s", entry.nickname, entry.count, entry.reason),
 			entry.count > 1 and warn or white}
 	end
 	local queueTotal = 0
-	for _, entry in ipairs(reportQueue) do queueTotal = queueTotal + entry.count end
+	for _, entry in ipairs(visibleReports) do queueTotal = queueTotal + entry.count end
 	local now = getGameTimer()
-	local queueTitle = string.format("FILA DE DENUNCIAS: %d (%d jogadores)", queueTotal, #reportQueue)
+	local queueTitle = string.format("FILA DE DENUNCIAS [%s]: %d (%d jogadores)", rptFilter.mode:upper(), queueTotal, #visibleReports)
 	local queueTitleColor = accent
 	if queueClearHold and not queueClearHold.cleared and now - queueClearHold.since >= 500 then
 		local remaining = math.max(0, QUEUE_CLEAR_HOLD - (now - queueClearHold.since))
@@ -1937,7 +1923,7 @@ local function drawModHud()
 		{keybinds:label("media"), "Toque: print | Segure: voz"}
 	}
 	if privateRuntime then table.insert(commands,2,privateRuntime:shortcut(keybinds)) end
-	local title, version = "AdminGT", "2.5.6 | ADMIN"
+	local title, version = "AdminGT", "2.5.7 | ADMIN"
 	local footer = "/agt config    /agt modotiro    /agt cf"
 
 	-- A largura acompanha o texto, limitada a uma faixa da tela.
@@ -2030,7 +2016,6 @@ function main()
 		if keybinds.restoreRequested then keybinds.restoreRequested=nil;keysChanged=keybinds:restore(SaveToINI) or keysChanged end
 		if keysChanged then F11:reset();hotkeysNeedRelease=true;queueClearHold=nil;hotkeyCodes=keybinds:codes() end
 		gradeCF:update()
-		rptColorDebug.process()
 		processAdminRuntime()
 		processObsBridge()
 		processEventUploads()
@@ -2115,6 +2100,7 @@ function var_0_3.OnDrawFrame()
 		var_0_3.TextUnformatted(shootingMode and "Modo tiro: ATIVADO | /agt volta ao menu reduzido."
 			or "Menu reduzido | /agt modotiro abre tiros e armas.")
 		keybinds:draw(var_0_3,SaveToINI)
+		var_0_3.TextUnformatted("Filtro de RPT: "..rptFilter.mode:upper().." | /agt rpt todos | /agt rpt cf")
 		if var_0_3.CollapsingHeader("Agenda CF e atualizacoes") then
 			var_0_3.TextUnformatted("/agt cf: cursor do painel compacto | Expandir: lista da semana")
 			var_0_3.PushTextWrapPos(0)
@@ -2362,6 +2348,25 @@ function var_0_3.OnDrawFrame()
 end
 
 
+function rptFilter.command(args)
+	local requested=args:lower():match('^rpt%s+(%a+)$')
+	if args:lower()~='rpt' and requested~='todos' and requested~='cf' then return false end
+	if requested then
+		local previous=rptFilter.mode
+		rptFilter.mode=requested;var_0_5.ReportFilter.Mode=requested
+		local ok,saved=pcall(SaveToINI)
+		if not ok or saved==false then
+			rptFilter.mode=previous;var_0_5.ReportFilter.Mode=previous
+			sampAddChatMessage('{8c8c8c}AdminGT RPT: {FF6B6B}Falha ao salvar o filtro. A selecao anterior foi preservada.',-1)
+			return true
+		end
+	end
+	local description=rptFilter.mode=='cf' and 'CF: somente RPTs que nao sejam vermelhos.' or 'TODOS: RPTs vermelhos e demais cores.'
+	sampAddChatMessage('{8c8c8c}AdminGT RPT: {FFFFFF}'..description..' /agt rpt todos | /agt rpt cf',-1)
+	return true
+end
+
+
 function Register_CMD()
 	sampRegisterChatCommand("agt", function(args)
 		args = tostring(args or ""):match("^%s*(.-)%s*$")
@@ -2371,7 +2376,7 @@ function Register_CMD()
 			main_window_state.v = wasShooting or not main_window_state.v
 			return
 		end
-		if rptColorDebug.command(args) then return end
+		if rptFilter.command(args) then return end
 		if args:lower()=="modotiro" then
 			setShootingMode(not shootingMode)
 			main_window_state.v=true
@@ -2423,17 +2428,7 @@ function Register_CMD()
 		end
 
 		if args:lower() == "evento cancelar" then
-			if not modules.EventPrints then
-				eventMessage("Habilite Prints de eventos em /agt.")
-			elseif eventPrint.busy then
-				eventMessage("Aguarde o print em andamento terminar.")
-			elseif eventPrint.state then
-				eventMessage("Evento " .. eventName(eventPrint.state) .. " descartado. Nenhuma linha foi salva.")
-				eventPrint.state = nil
-				saveEventState()
-			else
-				eventMessage("Nenhum evento aberto.")
-			end
+			cancelEventPrint()
 			return
 		end
 
@@ -2843,7 +2838,6 @@ end
 
 function onScriptTerminate(script, quitGame)
 	if script == thisScript() then
-		rptColorDebug.process(true)
 		cf:close("script encerrado")
 		gradeCF:cancel("script encerrado")
 		voice:close()
