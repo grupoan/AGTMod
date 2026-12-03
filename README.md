@@ -1,0 +1,44 @@
+# AdminGT
+
+Agenda semanal e atualizações da **versão normal** do mod de administração para GTA Torcidas / MoonLoader.
+
+## Usar a agenda
+
+Atualize a instalação normal existente com o ZIP da [última versão](https://github.com/grupoan/AGTMod/releases/latest), copiando o conteúdo para a pasta MoonLoader, e reinicie o GTA. O pacote é uma atualização: mantém as bibliotecas e credenciais da instalação existente.
+
+O painel começa **compacto**, com o CF previsto para o horário atual, o próximo, INÍCIO, FIM e Expandir. Use `/agt cf` para ativar ou soltar o cursor e clicar nos controles. Use **Expandir** para consultar Hoje ou Semana, filtrar CF, X5 e campeonatos e escolher um confronto. `/agt cf expandir` abre diretamente a lista. O painel pode ser arrastado pela barra de título. Feche pelo X ou desative o módulo Agenda CF em `/agt config` para ocultar.
+
+**INÍCIO** usa as equipes e a modalidade selecionadas, envia o `/ad`, captura o print e faz o upload pelo fluxo de eventos já existente. **FIM** encerra apenas o evento aberto correspondente, envia o `/ad` e captura o print final. O TXT semanal continua funcionando; o fórum é atualizado quando a conta estiver vinculada em `/agt forum` e seu módulo estiver ativo. O atalho `/` do numpad continua disponível para eventos manuais.
+
+Os horários seguem **Brasília (UTC−3)**. “Atual” significa horário previsto: a lista não confirma o andamento do confronto no servidor. O mod consulta o GitHub a cada dez minutos, guarda cache local e não repete uma agenda vencida na semana seguinte. Não inicia nem encerra eventos sozinho. Ações exigem conexão, mod e prints de eventos ativos; a agenda permite iniciar confrontos do dia, enquanto FIM depende do evento que você abriu.
+
+## Atualização automática
+
+O módulo Atualização automática em `/agt config` verifica a release normal ao entrar no jogo e a cada seis horas. Uma nova versão é baixada em segundo plano e conferida por tamanho, SHA-256, versão, caminhos permitidos e compilação da sintaxe Lua. Os arquivos são substituídos **depois que o GTA fecha**, com backup e restauração em caso de falha. Em Program Files, o Windows pode solicitar permissão para o instalador. Se essa permissão for cancelada, ele não fica repetindo a solicitação; use `/agt update` para tentar novamente.
+
+O atualizador aceita somente arquivos Lua da versão normal publicados em releases de `grupoan/AGTMod`. Configurações, contas do fórum, cookies, chaves R2, logs e vídeos não entram na lista de arquivos atualizáveis. O SHA-256 verifica a integridade do download; a origem de confiança é este repositório. A variante é separada e não participa deste canal.
+
+Os dados pessoais e o cache ficam em `%LOCALAPPDATA%\AdminGT\Agenda`, `Forum` e `Updates`. O código funciona no LuaJIT x86 e usa o curl e o PowerShell do Windows; não exige servidor Node ou token GitHub nos computadores dos administradores.
+
+## Publicar a agenda da próxima semana
+
+1. Copie os confrontos do tópico oficial para um arquivo UTF-8 com cabeçalhos SEGUNDA-FEIRA, TERÇA-FEIRA etc. e as linhas `20:30 - JGT x FJY | CF Global - 9ª Rodada`. Use `VAGO` para dia sem jogos. Há um exemplo em `data/agenda-2026-11-30.txt`.
+2. Execute `python tools/import_agenda.py data/sua-agenda.txt --monday AAAA-MM-DD --source "LINK_DO_TOPICO"`. A data deve ser a segunda-feira. O conversor recusa linhas inválidas e duplicadas.
+3. Revise `data/agenda.json` e envie o commit para `main`. Todos os administradores recebem a nova agenda sem atualizar o mod. A conversão e a publicação da nova semana são tarefas do mantenedor; o mod não faz login no fórum para buscar calendários.
+
+## Publicar uma versão do mod
+
+Atualize a versão e o número em `mod/AdminGT.lua` e `mod/lib/BulletTrack/github_source.lua`, e escreva `docs/update-VERSAO.md`. Faça commit/push. Execute `python tools/build_release.py` para revisar o pacote ou `./tools/publish_release.ps1` para montar e publicar a release pelo GitHub CLI autenticado do mantenedor. A release contém um manifesto, arquivos individuais e ZIP para instalação manual. Não inclua a pasta pessoal de configuração no repositório.
+
+## Validação
+
+A versão 2.5.0 foi verificada com a agenda pública de 30/11 a 04/12/2026 (31 eventos), testes de horário, seleção e interface, chamadas de AD/prints/TXT/fórum com APIs de jogo simuladas e instalador real em pasta isolada. SHA-256, persistência e sintaxe foram testados no LuaJIT x86 do GTA. A aparência e a interação dentro do GTA precisam de validação pelo administrador no jogo.
+
+Créditos do script base: Dima_Fax. Integrações e manutenção: projeto AdminGT.
+
+
+## Extensões locais
+
+O código público não contém a implementação das funções pessoais. A presença de um módulo local compatível disponibiliza sua opção; sem esse arquivo, a opção e seus atalhos ficam desativados, inclusive quando um INI antigo os habilitava. O pacote e o atualizador não distribuem nem substituem esse arquivo. O histórico de RPTs e a tecla * para selecionar uma denúncia manualmente funcionam no pacote público.
+
+O módulo local é ignorado pelo Git e é recusado pelo montador de releases. A versão 2.5.2 foi testada com e sem o módulo, incluindo configurações antigas e preservação da leitura manual.

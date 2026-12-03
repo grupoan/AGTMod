@@ -1,0 +1,17 @@
+config/
+*.secret
+cookies*
+account.txt
+weeks.txt
+outbox/
+backups/
+*.curl
+*.ini
+*.log
+__pycache__/
+dist/
+.env*
+
+# Personal optional extension: never commit or publish.
+**/autoolhar_private.lua
+**/autoolhar_private.luac

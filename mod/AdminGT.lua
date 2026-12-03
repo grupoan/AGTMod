@@ -1,0 +1,2805 @@
+script_name("AdminGT")
+script_description("Exibe a trajetória dos disparos")
+script_author("Dima_Fax")
+script_version_number(53)
+script_version("2.5.2")
+script_dependencies("SAMPFUNCS", "SAMP.lua")
+require("lib.moonloader")
+require("lib.sampfuncs")
+
+local var_0_0 = require("memory")
+local var_0_1 = require("inicfg")
+local var_0_2 = require("lib.samp.events")
+local var_0_3 = require("imgui")
+local var_0_4 = require("encoding")
+local WeaponMonitor = require("lib.BulletTrack.weapon_monitor")
+local EventPrints = require("lib.BulletTrack.event_prints")
+local IpLookup = require("lib.BulletTrack.ip_lookup")
+local GradeCF = require("lib.BulletTrack.grade_cf")
+local PrintShare = require("lib.BulletTrack.print_share")
+local VoiceMessage = require("lib.BulletTrack.voice_message")
+local CFPanel = require("lib.BulletTrack.cf_panel")
+local Forum = require("lib.BulletTrack.forum_direct")
+local forum = Forum.new({ui=var_0_3,encode=function(s)return u8(tostring(s))end,decode=function(s)return u8:decode(tostring(s))end})
+local Agenda = require("lib.BulletTrack.cf_agenda")
+local Schedule = require("lib.BulletTrack.cf_schedule")
+local updater = require("lib.BulletTrack.mod_update").new({encodePath=function(path)return u8(path)end})
+local agenda
+local optionalAuto
+local privateRuntime
+do
+	local ok, feature = pcall(require, "lib.BulletTrack.autoolhar_private")
+	if ok and type(feature)=="table" and feature.apiVersion==1 and type(feature.new)=="function" then optionalAuto=feature end
+end
+local F11 = require("lib.BulletTrack.f11_gesture").new()
+local weaponMonitor = WeaponMonitor.new(function() return 0 end)
+local weaponMonitorReady = false
+local noReloadHistory = require("lib.BulletTrack.noreload_history").new()
+local obsBridge = require("lib.BulletTrack.obs_bridge").new({
+	encode = function(text) return u8(tostring(text or "")) end,
+	decode = function(text) return u8:decode(tostring(text or "")) end
+})
+local lastObsWarning = nil
+local sprintMonitor = require("lib.BulletTrack.sprint_monitor").new(require("lib.BulletTrack.obs_codec").tick)
+local lastSprintPoll = nil
+local weaponProfileReadable = nil
+local weaponProfileRefreshAt, weaponProfileLastWeapon = nil, nil
+
+var_0_4.default = "CP1252"
+u8 = var_0_4.UTF8
+main_window_state = var_0_3.ImBool(false)
+local trackedPlayerId = nil
+local modEnabled = true
+
+local moduleOptions = {
+	{"Hud", "Painel na tela (HUD)"},
+	{"Trajectories", "Trajetórias de disparos"},
+	{"NoReload", "Detecção de no-reload"},
+	{"Sprint", "Detecção de corrida contínua"},
+	{"Wallshots", "Detecção de tiros através de parede"},
+	{"Obs", "Gravação automática no OBS"},
+	{"GeoIP", "Consulta de IP e envio no @ (Enter do numpad)"},
+	{"EventPrints", "Prints de eventos (/ do numpad)"},
+	{"ForumEvents", "Atualizar confrontos no forum", false},
+	{"AgendaCF", "Agenda CF: painel compacto (/agt cf)"},
+	{"ModUpdates", "Atualizacao automatica pelo GitHub"},
+	{"PrintShare", "Compartilhar e receber prints"},
+	{"Voice", "Mensagens de voz no @ (segurar F11)", false},
+	{"AdminKeys", "Atalhos administrativos (0 a 9 e ponto)"},
+	{"GradeCF", "Criar as tres grades do CF (/agt gradecf)"}
+}
+if optionalAuto then table.insert(moduleOptions, 3, optionalAuto.option) end
+local defaultModules = {}
+for _, option in ipairs(moduleOptions) do defaultModules[option[1]] = option[3] ~= false end
+
+local var_0_5 = var_0_1.load({
+	Modules = defaultModules,
+	Me = {
+		ColorPedAFK = 1828657947,
+		PolygonType = 50,
+		ColorCar = -8466176,
+		TransparencyClist = 255,
+		ColorPed = 1828657947,
+		MaxLines = 50,
+		ColorObjectStatic = -1,
+		ColorObjectDinamic = -1,
+		PolygonTurn = 0,
+		ColorClist = true,
+		Time = 5,
+		PolygonActive = true,
+		PolygonSize = 4,
+		Active = true,
+		Thickness = 1
+	},
+	Other = {
+		ColorPedAFK = 1828657947,
+		PolygonType = 50,
+		ColorCar = -8466176,
+		TransparencyClist = 255,
+		ColorPed = 1828657947,
+		MaxLines = 50,
+		ColorObjectStatic = -1,
+		ColorObjectDinamic = -1,
+		PolygonTurn = 0,
+		ColorClist = true,
+		Time = 5,
+		PolygonActive = true,
+		PolygonSize = 4,
+		Active = true,
+		Thickness = 1
+	}
+}, "BulletTrack/Settings.ini")
+local modules = type(var_0_5.Modules) == "table" and var_0_5.Modules or {}
+var_0_5.Modules = modules
+for _, option in ipairs(moduleOptions) do
+	local key = option[1]
+	if type(modules[key]) ~= "boolean" then modules[key] = option[3] ~= false end
+end
+if not optionalAuto then modules.AutoOlhar=false end
+local printShare = PrintShare.new(var_0_3, u8, function(message)
+	sampAddChatMessage("{8c8c8c}AdminGT Print: {FFFFFF}" .. message, -1)
+end)
+local voice = VoiceMessage.new(function(message)
+	sampAddChatMessage("{8c8c8c}AdminGT Voz: {FFFFFF}" .. message, -1)
+end)
+local voiceFocused = true
+local cf = CFPanel.new(var_0_3, u8, function(message)
+    sampAddChatMessage("{8c8c8c}AdminGT CF: {FFCB77}" .. message, -1)
+end)
+local lastCFPoll = nil
+
+local function processCF()
+    if cf.disconnectReason then
+        if cf.monitor.enabled then cf:setEnabled(false, cf.disconnectReason) end
+        cf.disconnectReason = nil
+    end
+    local now = require("lib.BulletTrack.obs_codec").tick()
+    if lastCFPoll and (now - lastCFPoll) % 4294967296 < 100 then return end
+    lastCFPoll = now
+    if cf.monitor.enabled and (not isSampAvailable() or not modEnabled) then
+        cf:setEnabled(false, "conexao ou mod indisponivel")
+    end
+    local center
+    if cf.monitor.enabled and doesCharExist(PLAYER_PED) and not isCharDead(PLAYER_PED) then
+        local x, y, z = getCharCoordinates(PLAYER_PED)
+        center = {x = x, y = y, z = z}
+    end
+    cf:process(center)
+end
+
+-- Le a matriz uma vez por quadro para todos os disparos.
+local BULLET_NEAR_PLANE = 1
+local function readBulletProjection()
+	local base = 11991596
+	local projection = {}
+	local offsets = {0, 4, 8, 16, 20, 24, 32, 36, 40, 48, 52, 56}
+	for index, offset in ipairs(offsets) do
+		projection[index] = var_0_0.getfloat(base + offset)
+	end
+	projection.width = var_0_0.read(12677188, 4)
+	projection.height = var_0_0.read(12677192, 4)
+	return projection
+end
+
+local function cameraPoint(point, projection)
+	return point.x * projection[1] + point.y * projection[4] + point.z * projection[7] + projection[10],
+		point.x * projection[2] + point.y * projection[5] + point.z * projection[8] + projection[11],
+		point.x * projection[3] + point.y * projection[6] + point.z * projection[9] + projection[12]
+end
+
+local function finiteProjection(value)
+	return value == value and value > -math.huge and value < math.huge
+end
+
+local function clipScreenEdge(p, q, first, last)
+	if p == 0 then
+		if q < 0 then return nil end
+	elseif p < 0 then
+		local ratio = q / p
+		if ratio > last then return nil end
+		first = math.max(first, ratio)
+	else
+		local ratio = q / p
+		if ratio < first then return nil end
+		last = math.min(last, ratio)
+	end
+	return first, last
+end
+
+local function projectBulletSegment(origin, target, projection)
+	local width, height = projection.width, projection.height
+	if width <= 0 or height <= 0 then return nil end
+	local ax, ay, az = cameraPoint(origin, projection)
+	local bx, by, bz = cameraPoint(target, projection)
+	if not (finiteProjection(ax) and finiteProjection(ay) and finiteProjection(az)
+		and finiteProjection(bx) and finiteProjection(by) and finiteProjection(bz)) then
+		return nil
+	end
+	if az < BULLET_NEAR_PLANE and bz < BULLET_NEAR_PLANE then return nil end
+
+	-- O marcador pertence ao destino real, nunca ao ponto criado pelo recorte.
+	local targetInFront = bz >= BULLET_NEAR_PLANE
+	if az < BULLET_NEAR_PLANE then
+		local ratio = (BULLET_NEAR_PLANE - az) / (bz - az)
+		ax, ay, az = ax + (bx - ax) * ratio, ay + (by - ay) * ratio, BULLET_NEAR_PLANE
+	elseif bz < BULLET_NEAR_PLANE then
+		local ratio = (BULLET_NEAR_PLANE - az) / (bz - az)
+		bx, by, bz = ax + (bx - ax) * ratio, ay + (by - ay) * ratio, BULLET_NEAR_PLANE
+	end
+
+	local x1, y1 = ax * width / az, ay * height / az
+	local x2, y2 = bx * width / bz, by * height / bz
+	if not (finiteProjection(x1) and finiteProjection(y1) and finiteProjection(x2) and finiteProjection(y2)) then
+		return nil
+	end
+	local maxX, maxY = width - 1, height - 1
+	local markerVisible = targetInFront and x2 >= 0 and x2 <= maxX and y2 >= 0 and y2 <= maxY
+	local dx, dy = x2 - x1, y2 - y1
+	local first, last = clipScreenEdge(-dx, x1, 0, 1)
+	if not first then return nil end
+	first, last = clipScreenEdge(dx, maxX - x1, first, last)
+	if not first then return nil end
+	first, last = clipScreenEdge(-dy, y1, first, last)
+	if not first then return nil end
+	first, last = clipScreenEdge(dy, maxY - y1, first, last)
+	if not first then return nil end
+
+	return math.max(0, math.min(maxX, x1 + dx * first)), math.max(0, math.min(maxY, y1 + dy * first)),
+		math.max(0, math.min(maxX, x1 + dx * last)), math.max(0, math.min(maxY, y1 + dy * last)), markerVisible
+end
+
+local function drawBulletGroup(buffer, settings, projection, now)
+	for index = 1, buffer.maxLines do
+		local bullet = buffer[index]
+		if bullet.enable and bullet.time >= now then
+			local x1, y1, x2, y2, markerVisible = projectBulletSegment(bullet.o, bullet.t, projection)
+			if x1 then
+				renderDrawLine(x1, y1, x2, y2, settings.Thickness, bullet.color)
+				if settings.PolygonActive and markerVisible then
+					renderDrawPolygon(x2, y2, settings.PolygonSize, settings.PolygonSize, settings.PolygonType, settings.PolygonTurn, bullet.color)
+				end
+			end
+		end
+	end
+end
+
+local function clearTrackedBullets()
+	for _, buffer in pairs({MeBulletSync, BulletSync}) do
+		for index = 1, buffer.maxLines do
+			if buffer[index] then
+				buffer[index].enable = false
+			end
+		end
+		buffer.lastId = 0
+	end
+end
+
+local watchedPlayerId = nil
+local observedPlayer = nil
+local spectatorConfirmed = false
+local countdown = nil
+local lastProfileRefresh = nil
+local hudFont = nil
+local hudFontSize = nil
+local sendingObservationCommand = false
+local pendingTargets = {}
+local lastObservationCommand = nil
+local pendingProfile = nil
+local pendingConnectionNotice = nil
+local shotStats = nil
+local pendingWallChecks = {}
+local lastWallshotAlert = nil
+local observedSince = nil
+local vidaConfirm = nil
+local reportQueue = {}
+local observationHistory = {}
+
+local REPORT_QUEUE_SIZE = 100
+local QUEUE_CLEAR_HOLD = 5000
+local queueClearHold = nil
+local VIDA_CONFIRM_WINDOW = 2000
+
+local function reportedPlayerId(text)
+    if type(text) ~= "string" then return nil end
+
+    -- Remove apenas os codigos de cor usados no chat.
+    local clean = text:gsub("{(%x+)}", function(color)
+        if #color == 6 or #color == 8 then return "" end
+        return "{" .. color .. "}"
+    end)
+    -- Aceita Denuncia e Denuncia com acento, em CP1252 ou UTF-8.
+    clean = clean:gsub("Den\250ncia", "Denuncia"):gsub("Den\195\186ncia", "Denuncia")
+
+    local reporter, reporterId, accused, accusedId, reason = clean:match(
+        "^%s*%[ReportSystem%]:%s*Denuncia%s+de%s+(%S+)%s+%([iI][dD]:%s*(%d+)%)%s+contra%s+(%S+)%s+%([iI][dD]:%s*(%d+)%)%s*|%s*(.-)%s*$"
+    )
+    if not accusedId or reason == "" then return nil end
+
+    local id = tonumber(accusedId)
+    if not id or id < 0 or id > 65534 then return nil end
+    return id, {nickname = accused, reporter = reporter, reporterId = tonumber(reporterId), reason = reason}
+end
+
+local function cleanPlayerText(value)
+	return tostring(value or ""):gsub("{%x+}", ""):gsub("[%c]", " "):gsub("|", "/")
+end
+
+local function safePlayerValue(getter, id, fallback)
+	if type(getter) ~= "function" then return fallback end
+	local ok, value = pcall(getter, id)
+	if ok and value ~= nil then return value end
+	return fallback
+end
+
+local function observationLogPath()
+	local root = type(getWorkingDirectory) == "function" and getWorkingDirectory() or "moonloader"
+	return root .. "\\config\\BulletTrack", root .. "\\config\\BulletTrack\\Observacoes.log"
+end
+
+local function appendObservationLog(line)
+	local directory, path = observationLogPath()
+	if not doesDirectoryExist(directory) then createDirectory(directory) end
+	local file, openError = io.open(path, "a")
+	if not file then error(openError) end
+	local written, writeError = file:write(line)
+	local closed, closeError = file:close()
+	if not written then error(writeError) end
+	if not closed then error(closeError) end
+end
+
+local function addObservationHistory(nickname, day)
+	local entry = observationHistory[nickname]
+	if not entry then
+		entry = {total = 0, days = {}}
+		observationHistory[nickname] = entry
+	end
+	entry.total = entry.total + 1
+	entry.days[day] = (entry.days[day] or 0) + 1
+end
+
+-- Le as observacoes ja gravadas; linhas de ACAO nao contam como observacao.
+local function loadObservationHistory()
+	observationHistory = {}
+	noReloadHistory:clear()
+	local ok, message = pcall(function()
+		local _, path = observationLogPath()
+		local file = io.open(path, "r")
+		if not file then return end
+		for line in file:lines() do
+			local day, nickname = line:match("^%[(%d%d/%d%d/%d%d%d%d) [^%]]*%] ID=%d+ | Nick=(.-) | ")
+			if day then addObservationHistory(nickname, day) end
+			noReloadHistory:readLine(line)
+		end
+		file:close()
+	end)
+	if not ok then print("[AdminGT] Falha ao ler historico: " .. tostring(message)) end
+end
+
+local function saveObservation(profile)
+	if not modEnabled then return end
+	local ok, message = pcall(function()
+		appendObservationLog(string.format("[%s] ID=%d | Nick=%s | Ping=%s | Score=%s | Denunciante=%s (ID %s) | Motivo=%s\n",
+			profile.recordedAt, profile.id, cleanPlayerText(profile.nickname), tostring(profile.ping), tostring(profile.score),
+			cleanPlayerText(profile.reporter), tostring(profile.reporterId or "--"), cleanPlayerText(profile.reason)))
+		addObservationHistory(cleanPlayerText(profile.nickname), profile.recordedAt:sub(1, 10))
+	end)
+	if not ok then print("[AdminGT] Falha ao salvar observacao: " .. tostring(message)) end
+end
+
+local function shotSummary()
+	if not shotStats or shotStats.shots == 0 then return "0 tiros" end
+	local text = string.format("%d tiros, %d acertos (%d%%)", shotStats.shots, shotStats.hits,
+		math.floor(shotStats.hits * 100 / shotStats.shots + 0.5))
+	if shotStats.hits > 0 then text = text .. string.format(", %.0f m", shotStats.hitDistance / shotStats.hits) end
+	return text
+end
+
+-- Registra punicoes no mesmo log das observacoes, junto com os tiros vistos ate ali.
+local function saveAction(action, profile)
+	local kind = action:find("^suspeita no%-reload:") and "suspeita no-reload" or (action:find("^suspeita stamina:") and "suspeita de stamina" or (action == "parede" and "suspeita de parede" or "acao administrativa"))
+	if modules.Obs then obsBridge:mark(kind, cleanPlayerText(action)) end
+	local recordedAt = os.date("%d/%m/%Y %H:%M:%S")
+	local ok, message = pcall(appendObservationLog, string.format("[%s] ACAO=%s | ID=%d | Nick=%s | Motivo=%s | Tiros=%s\n",
+		recordedAt, cleanPlayerText(action), profile.id, cleanPlayerText(profile.nickname),
+		cleanPlayerText(profile.reason), shotSummary()))
+	if not ok then print("[AdminGT] Falha ao registrar acao: " .. tostring(message)) end
+	return ok, recordedAt
+end
+
+local function initializeObsBridge()
+	local ok, message = pcall(function()
+		local parent = (os.getenv("LOCALAPPDATA") or ".") .. "/BulletTrack"
+		if not doesDirectoryExist(parent) then createDirectory(parent) end
+		if not doesDirectoryExist(obsBridge.root) then createDirectory(obsBridge.root) end
+		obsBridge:init()
+	end)
+	if not ok then print("[AdminGT] Falha ao iniciar integracao OBS: " .. tostring(message)) end
+end
+
+local function processObsBridge()
+	local ok, message = pcall(function()
+		obsBridge:process()
+		for _, video in ipairs(obsBridge:takeCompleted()) do
+			local line = string.format("[%s] VIDEO=%s | ID=%s | Nick=%s | Indice=%s | NoReload=%s\n",
+				os.date("%d/%m/%Y %H:%M:%S"), cleanPlayerText(u8:decode(video.path)), video.player_id,
+				cleanPlayerText(u8:decode(video.nick)), cleanPlayerText(u8:decode(video.index_path)), video.nr_count)
+			local saved, err = pcall(appendObservationLog, line)
+			if not saved then print("[AdminGT] Falha ao vincular video ao log: " .. tostring(err)) end
+			sampAddChatMessage("{8c8c8c}AdminGT OBS: {FFFFFF}Video salvo: " .. u8:decode(video.path), -1)
+		end
+		local view = obsBridge:view()
+		local watching = obsBridge.desired and obsBridge.desired.active == "1"
+		local warning = watching and (not view.connected and "OBS desconectado. Abra o OBS para gravar a denuncia."
+			or view.error or (obsBridge.status.state == "manual" and "OBS ja estava gravando. A gravacao manual foi preservada.")) or nil
+		if warning and lastObsWarning ~= warning then
+			lastObsWarning = warning
+			sampAddChatMessage("{8c8c8c}AdminGT OBS: {FFCB77}" .. u8:decode(warning), -1)
+		elseif not warning then lastObsWarning = nil end
+	end)
+	if not ok and lastObsWarning ~= tostring(message) then
+		lastObsWarning = tostring(message)
+		print("[AdminGT] Falha na integracao OBS: " .. tostring(message))
+	end
+end
+
+-- Dados do GTA copiados fora dos eventos de rede. Sem tempos configurados a mao.
+local function initializeWeaponMonitor()
+	local ok, message = pcall(function()
+		local clock, readable = WeaponMonitor.windows()
+		weaponMonitor.clock = clock
+		weaponProfileReadable = readable
+		local profiles, failures = WeaponMonitor.loadGtaProfiles(var_0_0, readable)
+		weaponMonitor.profiles = profiles
+		local usable = 0
+		for id = 22, 32 do
+			local variants = profiles[id]
+			if variants and variants[0] and variants[1] and variants[2] then usable = usable + 1 end
+		end
+		weaponMonitorReady = true
+		print("[AdminGT] Leitura GTA validada: " .. usable .. "/11 perfis carregados. Os demais aguardam o streaming das animacoes.")
+	end)
+	if not ok then
+		weaponMonitorReady = false
+		print("[AdminGT] Analise de no-reload indisponivel: " .. tostring(message))
+	end
+	if not weaponMonitorReady then
+		sampAddChatMessage("{8c8c8c}AdminGT: {FFCB77}Nao foi possivel ler os perfis do GTA. Analise de no-reload indisponivel; veja o log.", -1)
+	end
+end
+
+local function processWeaponMonitor()
+	if not modules.NoReload or not weaponMonitorReady then return end
+	local weapon, now = weaponMonitor.weapon, getGameTimer()
+	if weapon and weapon >= 22 and weapon <= 34 and (weaponProfileLastWeapon ~= weapon or not weaponProfileRefreshAt
+		or now < weaponProfileRefreshAt or now - weaponProfileRefreshAt >= 500) then
+		weaponProfileLastWeapon, weaponProfileRefreshAt = weapon, now
+		local ok, profiles = pcall(WeaponMonitor.loadGtaProfiles, var_0_0, weaponProfileReadable, weapon)
+		if ok then
+			weaponMonitor.profiles[weapon] = profiles[weapon]
+		else
+			weaponMonitor.profiles[weapon] = nil
+			weaponMonitor:reset("perfil GTA indisponivel")
+		end
+	end
+	weaponMonitor:update()
+	for _, alert in ipairs(weaponMonitor:takeAlerts()) do
+		if spectatorConfirmed and observedPlayer and observedPlayer.detailsLoaded and watchedPlayerId == alert.id then
+			local detail = string.format("suspeita no-reload: arma %d, %d tiros na sequencia / capacidade %d; recarga GTA %.3f s; duracao %.3f s%s",
+				alert.weapon, alert.count, alert.clip, alert.reloadMs / 1000, alert.durationMs / 1000,
+				alert.unknownSkill and "; habilidade desconhecida, capacidade maxima" or "")
+			print("[AdminGT] ID " .. alert.id .. ": " .. detail)
+			local saved, recordedAt = saveAction(detail, observedPlayer)
+			if saved then noReloadHistory:add(observedPlayer.nickname, recordedAt) end
+			sampAddChatMessage(string.format("{FFCB77}AdminGT: {FFFFFF}Suspeita de no-reload: %s [%d], arma %d, %d tiros / capacidade %d. Confira a sequencia.",
+				observedPlayer.nickname, alert.id, alert.weapon, alert.count, alert.clip), -1)
+			pcall(addOneOffSound, 0, 0, 0, 1052)
+		end
+	end
+end
+
+local function processSprintMonitor()
+    if not modules.Sprint then return end
+    local now = sprintMonitor.clock()
+
+    if lastSprintPoll
+        and (now - lastSprintPoll) % 4294967296 < 100 then
+        return
+    end
+
+    lastSprintPoll = now
+
+    sprintMonitor:update()
+
+    for _, alert in ipairs(sprintMonitor:takeAlerts()) do
+        if spectatorConfirmed
+            and observedPlayer
+            and observedPlayer.detailsLoaded
+            and watchedPlayerId == alert.id then
+
+            local detail = string.format(
+                "suspeita stamina: sprint continuo %.3f s; limite > 40 s; revisar video",
+                alert.durationMs / 1000
+            )
+
+            saveAction(detail, observedPlayer)
+
+            print(
+                "[AdminGT] ID " ..
+                alert.id .. ": " .. detail
+            )
+
+            sampAddChatMessage(
+                string.format(
+                    "{FFCB77}AdminGT: {FFFFFF}Suspeita de stamina: %s [%d], %.1f s de sprint continuo. Confira o video.",
+                    observedPlayer.nickname,
+                    alert.id,
+                    alert.durationMs / 1000
+                ),
+                -1
+            )
+
+            pcall(addOneOffSound, 0, 0, 0, 1052)
+        end
+    end
+end
+
+
+local function removeQueuedReport(id)
+	for index = #reportQueue, 1, -1 do
+		if reportQueue[index].id == id then table.remove(reportQueue, index) end
+	end
+end
+
+-- Guarda denuncias que nao foram atendidas; repetidas somam no contador.
+local function queueReport(id, info)
+	local entry
+	for index, item in ipairs(reportQueue) do
+		if item.id == id then
+			entry = table.remove(reportQueue, index)
+			break
+		end
+	end
+	entry = entry or {id = id, count = 0}
+	entry.count = entry.count + 1
+	entry.info = info
+	entry.nickname = cleanPlayerText(info.nickname)
+	entry.reason = cleanPlayerText(info.reason)
+	reportQueue[#reportQueue + 1] = entry
+	while #reportQueue > REPORT_QUEUE_SIZE do table.remove(reportQueue, 1) end
+end
+
+local function selectObservedPlayer(id, report, save)
+	if not sampIsPlayerConnected(id) then return false end
+	local changed = watchedPlayerId ~= id
+	if changed then
+		countdown = nil
+		spectatorConfirmed = false
+		clearTrackedBullets()
+	end
+	watchedPlayerId = id
+	trackedPlayerId = id
+	var_0_5.Other.Active = true
+	if OtherBulletActive then OtherBulletActive.v = true end
+	local old = not changed and observedPlayer or nil
+	observedPlayer = {
+		id = id,
+		nickname = cleanPlayerText(safePlayerValue(sampGetPlayerNickname, id, report and report.nickname or old and old.nickname or ("ID " .. id))),
+		ping = safePlayerValue(sampGetPlayerPing, id, "--"),
+		score = safePlayerValue(sampGetPlayerScore, id, "--"),
+		reason = report and report.reason or old and old.reason or "Observacao manual",
+		reporter = report and report.reporter or old and old.reporter or "--",
+		reporterId = report and report.reporterId or old and old.reporterId,
+		recordedAt = report and os.date("%d/%m/%Y %H:%M:%S") or old and old.recordedAt or os.date("%d/%m/%Y %H:%M:%S"),
+		detailsLoaded = true
+	}
+	lastProfileRefresh = nil
+	noReloadHistory:beginObservation(observedPlayer.nickname)
+	if modules.Obs then obsBridge:observe(observedPlayer) end
+	if save then saveObservation(observedPlayer) end
+	return true
+end
+
+local function stageObservedPlayer(id, report, save, confirmed)
+	local changed = watchedPlayerId ~= id
+	local old = not changed and observedPlayer or nil
+	if changed then
+		countdown = nil
+		vidaConfirm = nil
+		spectatorConfirmed = false
+		clearTrackedBullets()
+		noReloadHistory:leaveObservation()
+		obsBridge:stop("troca de alvo")
+		shotStats = {id = id, shots = 0, hits = 0, hitDistance = 0, wallHits = 0}
+		observedSince = nil
+	end
+	removeQueuedReport(id)
+	watchedPlayerId = id
+	trackedPlayerId = id
+	weaponMonitor:setTarget(id)
+	sprintMonitor:setTarget(id)
+	observedPlayer = {
+		id = id,
+		nickname = cleanPlayerText(report and report.nickname or old and old.nickname or ("ID " .. id)),
+		ping = old and old.ping or "--",
+		score = old and old.score or "--",
+		reason = report and report.reason or old and old.reason or "Observacao manual",
+		reporter = report and report.reporter or old and old.reporter or "--",
+		reporterId = report and report.reporterId or old and old.reporterId,
+		recordedAt = old and old.recordedAt or os.date("%d/%m/%Y %H:%M:%S"),
+		detailsLoaded = false
+	}
+	local previous = pendingProfile and pendingProfile.id == id and pendingProfile or nil
+	pendingProfile = {id = id, report = report or previous and previous.report,
+		save = save or previous and previous.save or false, confirmed = confirmed or false,
+		requestNotice = not confirmed}
+	if confirmed then spectatorConfirmed = true end
+end
+
+local function clearObservedPlayer(reason)
+	local oldId = watchedPlayerId
+	if oldId ~= nil then print("[AdminGT] Saiu do /olhar do ID " .. oldId .. ": " .. tostring(reason or "sem motivo")) end
+	pendingProfile = nil
+	weaponMonitor:setTarget(nil)
+	sprintMonitor:setTarget(nil)
+	noReloadHistory:leaveObservation()
+	obsBridge:stop(reason or "observacao encerrada")
+	watchedPlayerId = nil
+	observedPlayer = nil
+	spectatorConfirmed = false
+	countdown = nil
+	vidaConfirm = nil
+	shotStats = nil
+	observedSince = nil
+	pendingTargets = {}
+	if trackedPlayerId == oldId then
+		-- Um ID que desconectou nao deve ficar reservado para o proximo ocupante.
+		trackedPlayerId = nil
+		clearTrackedBullets()
+	end
+end
+
+local function processObservedProfile()
+	if not pendingProfile then return end
+	local request = pendingProfile
+	if request.requestNotice then
+		print("[AdminGT] /olhar solicitado para ID " .. request.id .. "; aguardando confirmacao do servidor.")
+		request.requestNotice = false
+	end
+	if not request.confirmed then return end
+	pendingProfile = nil
+	if watchedPlayerId ~= request.id or not spectatorConfirmed then return end
+	print("[AdminGT] Espectador confirmado para ID " .. request.id .. "; carregando dados fora do evento de rede.")
+	local ok, message = xpcall(function()
+		if not selectObservedPlayer(request.id, request.report, request.save) then
+			clearObservedPlayer("jogador nao esta conectado")
+			return
+		end
+		spectatorConfirmed = true
+		if not observedSince or observedSince.id ~= request.id then
+			observedSince = {id = request.id, at = os.time()}
+		end
+		print("[AdminGT] Dados do ID " .. request.id .. " carregados.")
+	end, debug.traceback)
+	if not ok then
+		print("[AdminGT] Falha ao carregar ID " .. request.id .. ": " .. tostring(message))
+		clearObservedPlayer("falha ao carregar dados")
+	end
+end
+
+local function refreshObservedPlayer()
+	if not observedPlayer or not observedPlayer.detailsLoaded or not spectatorConfirmed or not modEnabled then return end
+	local now = getGameTimer()
+	if lastProfileRefresh and now >= lastProfileRefresh and now - lastProfileRefresh < 1000 then return end
+	lastProfileRefresh = now
+	if not sampIsPlayerConnected(observedPlayer.id) then clearObservedPlayer("jogador desconectou"); return end
+	local nick = cleanPlayerText(safePlayerValue(sampGetPlayerNickname, observedPlayer.id, observedPlayer.nickname))
+	if nick ~= observedPlayer.nickname then clearObservedPlayer("outro jogador assumiu o ID"); return end
+	observedPlayer.ping = safePlayerValue(sampGetPlayerPing, observedPlayer.id, observedPlayer.ping)
+	observedPlayer.score = safePlayerValue(sampGetPlayerScore, observedPlayer.id, observedPlayer.score)
+end
+
+local function validObservedTarget()
+	if not modEnabled or not spectatorConfirmed or not observedPlayer or not observedPlayer.detailsLoaded or watchedPlayerId ~= observedPlayer.id then return nil end
+	if not sampIsPlayerConnected(watchedPlayerId) then clearObservedPlayer("jogador desconectou"); return nil end
+	local nickname = cleanPlayerText(safePlayerValue(sampGetPlayerNickname, watchedPlayerId, observedPlayer.nickname))
+	if nickname ~= observedPlayer.nickname then clearObservedPlayer("outro jogador assumiu o ID"); return nil end
+	return observedPlayer
+end
+
+local function sendObservedAction(command)
+	local profile = validObservedTarget()
+	if not profile then
+		sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Nenhum jogador confirmado no /olhar.", -1)
+		return
+	end
+	local text
+	if command == "ad" then
+		text = "/ad Jogador " .. profile.nickname .. " - Sem anti jogo! Procure X1 - Se continuar irei aplicar vida 0."
+	elseif command == "vida" then
+		text = "/vida " .. profile.id .. " 0"
+	elseif command == "olharoff" then
+		text = "/olhar off"
+	else
+		text = "/" .. command .. " " .. profile.id
+	end
+	local ok, message = pcall(sampSendChat, text)
+	if not ok then
+		print("[AdminGT] Falha no atalho: " .. tostring(message))
+	elseif command ~= "olhar" and command ~= "olharoff" then
+		saveAction(text, profile)
+	end
+end
+
+-- O 9 fica entre o 8 e o 0: o /vida so sai no segundo aperto dentro da janela.
+local function requestVida()
+	local profile = validObservedTarget()
+	if not profile then
+		sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Nenhum jogador confirmado no /olhar.", -1)
+		return
+	end
+	local now = getGameTimer()
+	if vidaConfirm and vidaConfirm.id == profile.id and now >= vidaConfirm.at and now - vidaConfirm.at <= VIDA_CONFIRM_WINDOW then
+		vidaConfirm = nil
+		sendObservedAction("vida")
+		return
+	end
+	vidaConfirm = {id = profile.id, at = now}
+	sampAddChatMessage(string.format("{8c8c8c}AdminGT: {FFCB77}Aperte 9 de novo em %g s para confirmar /vida %d 0 (%s).",
+		VIDA_CONFIRM_WINDOW / 1000, profile.id, profile.nickname), -1)
+end
+
+-- Avisa no chat da administracao qual denuncia esta sendo atendida.
+local function sendReportNotice()
+	local profile = validObservedTarget()
+	if not profile then
+		sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Nenhum jogador confirmado no /olhar.", -1)
+		return
+	end
+	if not profile.reporter or profile.reporter == "--" then
+		sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Esse /olhar nao veio de uma denuncia; nao ha denunciante para citar.", -1)
+		return
+	end
+	local text = string.format("@Estou lendo o RPT de %s no jogador %s", cleanPlayerText(profile.reporter), profile.nickname)
+	local ok, message = pcall(sampSendChat, text)
+	if not ok then print("[AdminGT] Falha ao avisar a administracao: " .. tostring(message)) end
+end
+
+local function olharNextReport()
+	while #reportQueue > 0 do
+		-- A fila move cada alvo para o fim ao receber um RPT: mais recente primeiro.
+		local entry = table.remove(reportQueue)
+		if sampIsPlayerConnected(entry.id) then
+			print("[AdminGT] Tecla * escolheu o ID " .. entry.id .. " da fila.")
+			pendingTargets = {{id = entry.id, info = entry.info, repeatCurrent = false}}
+			lastObservationCommand = nil
+			sampAddChatMessage(string.format("{8c8c8c}AdminGT: {FFFFFF}Olhando denuncia da fila: %s [%d] (%dx).",
+				entry.nickname, entry.id, entry.count), -1)
+			return
+		end
+	end
+	sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Nenhuma denuncia na fila.", -1)
+end
+
+-- Numero inicial da contagem e intervalo (ms) entre cada /ad.
+local COUNTDOWN_START = 10
+local COUNTDOWN_INTERVAL = 1500
+
+-- Optional local extensions receive only the host callbacks they need.
+if optionalAuto then
+	local ok, extension = pcall(optionalAuto.new, {
+		canUse=function()return modEnabled and modules.AutoOlhar end,
+		modEnabled=function()return modEnabled end,
+		target=function()return watchedPlayerId end,
+		clear=function()pendingTargets={};lastObservationCommand=nil end,
+		enqueue=function(id,info,repeatCurrent)pendingTargets[#pendingTargets+1]={id=id,info=info,repeatCurrent=repeatCurrent} end,
+		message=function(text)sampAddChatMessage("{8c8c8c}AutoOlhar: {FFFFFF}"..text,-1)end,
+		register=function(name,callback)sampRegisterChatCommand(name,callback)end
+	})
+	if ok and type(extension)=="table" then privateRuntime=extension
+	else
+		optionalAuto=nil;modules.AutoOlhar=false
+		for index=#moduleOptions,1,-1 do if moduleOptions[index][1]=="AutoOlhar" then table.remove(moduleOptions,index) end end
+	end
+end
+
+local function sendCountdownSecond(value)
+	local ok, message = pcall(sampSendChat, "/ad " .. value)
+	if not ok then
+		print("[AdminGT] Falha na contagem /ad: " .. tostring(message))
+		countdown = nil
+		return false
+	end
+	return true
+end
+
+local function startObservedCountdown()
+	-- Apertar 8 durante a contagem cancela os /ad restantes.
+	if countdown and not countdown.finished then
+		local stoppedAt = countdown.value
+		countdown = nil
+		sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Contagem /ad cancelada no " .. stoppedAt .. ".", -1)
+		return
+	end
+	local profile = validObservedTarget()
+	if not profile then
+		sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Nenhum jogador confirmado no /olhar.", -1)
+		return
+	end
+	local now = getGameTimer()
+	if not sendCountdownSecond(COUNTDOWN_START) then return end
+	countdown = {id = profile.id, nickname = profile.nickname, lastSentAt = now, value = COUNTDOWN_START, finished = false}
+	saveAction("contagem /ad " .. COUNTDOWN_START .. " ate 0", profile)
+	sampAddChatMessage(string.format("{8c8c8c}AdminGT: {FFFFFF}Contagem /ad de %d ate 0 (a cada %g s) iniciada para %s.",
+		COUNTDOWN_START, COUNTDOWN_INTERVAL / 1000, profile.nickname), -1)
+end
+
+local function updateObservedCountdown()
+	if not countdown then return end
+	if not modEnabled or not spectatorConfirmed or not observedPlayer or observedPlayer.id ~= countdown.id or observedPlayer.nickname ~= countdown.nickname then
+		countdown = nil
+		return
+	end
+	if countdown.finished then return end
+	local now = getGameTimer()
+	local elapsed = now - countdown.lastSentAt
+	if elapsed < 0 then countdown = nil; return end
+	if elapsed < COUNTDOWN_INTERVAL then return end
+	local profile = validObservedTarget()
+	if not profile or not countdown then countdown = nil; return end
+	local nextValue = countdown.value - 1
+	if not sendCountdownSecond(nextValue) then return end
+	countdown.value = nextValue
+	countdown.lastSentAt = now
+	if nextValue == 0 then
+		countdown.finished = true
+		sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Contagem /ad finalizada: 0. Aperte 9 duas vezes para /vida ID 0.", -1)
+	end
+end
+
+local ipLookup = {pending = nil, queue = {}, job = nil, numpadEnter = false, revision = 0}
+local function resetIpLookup()
+	ipLookup.pending, ipLookup.queue, ipLookup.numpadEnter = nil, {}, false
+	ipLookup.revision = ipLookup.revision + 1
+	-- A consulta em andamento é drenada para liberar o processo do curl.
+	if ipLookup.job then ipLookup.job.discard = true end
+end
+
+local gradeCF = GradeCF.new({
+    message = function(message)
+        sampAddChatMessage("{8c8c8c}AdminGT CF: {FFFFFF}" .. message, -1)
+    end,
+    ready = function()
+        if not modEnabled then return false, "mod desativado" end
+        if not modules.GradeCF then return false, "habilite Grades do CF em /agt" end
+        if not isSampAvailable() then return false, "conexao com o servidor indisponivel" end
+        if spectatorConfirmed then return false, "saia do /olhar antes de criar as grades" end
+        if not doesCharExist(PLAYER_PED) or not sampIsLocalPlayerSpawned() or isCharDead(PLAYER_PED) then
+            return false, "o jogador precisa estar vivo e spawnado"
+        end
+        if isCharInAnyCar(PLAYER_PED) then return false, "saia do veiculo antes de criar as grades" end
+        if isPauseMenuActive() then return false, "jogo pausado" end
+        return true
+    end,
+    teleport = function(x, y, z, heading)
+        requestCollision(x, y)
+        loadScene(x, y, z)
+        setCharCoordinatesNoOffset(PLAYER_PED, x, y, z)
+        setCharHeading(PLAYER_PED, heading)
+    end,
+    position = function()
+        local x, y, z = getCharCoordinates(PLAYER_PED)
+        return x, y, z, getCharHeading(PLAYER_PED)
+    end,
+    send = function(command) sampSendChat(command) end
+})
+
+local function setModEnabled(enabled)
+	forum:setEnabled(enabled and modules.ForumEvents)
+	if agenda then agenda:setEnabled(enabled and modules.AgendaCF) end
+	modEnabled = enabled
+	if privateRuntime then privateRuntime:setModEnabled(enabled) end
+	if not enabled then
+		cf:close("mod desativado")
+		cf.window.v = false
+		gradeCF:cancel("mod desativado")
+		obsBridge:stop("mod desativado")
+		resetIpLookup()
+		printShare:reset()
+		voice:reset()
+		pendingWallChecks = {}
+		vidaConfirm = nil
+	end
+	weaponMonitor:reset(enabled and "mod reativado" or "mod desativado")
+	weaponMonitor:takeAlerts()
+	sprintMonitor:reset(enabled and "mod reativado" or "mod desativado")
+	sprintMonitor:takeAlerts()
+	if enabled and modules.Obs then
+		local profile = validObservedTarget()
+		if profile then obsBridge:observe(profile) end
+	end
+	print("[AdminGT] Mod " .. (enabled and "ativado" or "desativado") .. " pela tecla DEL.")
+	pendingTargets = {}
+	lastObservationCommand = nil
+	countdown = nil
+	main_window_state.v = false
+	clearTrackedBullets()
+	local status = enabled and "Mod ativado." or "Mod desativado. DEL para reativar."
+	sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}" .. status, -1)
+end
+
+-- /verip pelo Enter do numpad: pega o IP da resposta do servidor, consulta a localizacao
+-- aproximada e manda no chat dos admins.
+local VERIP_WAIT = 15
+
+function onWindowMessage(msg, wparam, lparam)
+	if msg == 0x0008 or (msg == 0x001C and wparam == 0) then
+		voiceFocused = false
+		F11:reset()
+		voice:reset()
+	elseif msg == 0x0007 or (msg == 0x001C and wparam ~= 0) then
+		voiceFocused = true
+	elseif voiceFocused and wparam == 0x7A then
+		if msg == 0x0100 and bit.band(lparam, 0x40000000) == 0 then F11:press() end
+		if msg == 0x0101 then F11:release() end
+	end
+	-- WM_KEYDOWN do Enter com o bit de tecla estendida e o Enter do numpad; o Enter normal nao conta.
+	if msg == 0x100 and wparam == 0x0D and bit.band(lparam, 0x1000000) ~= 0 and bit.band(lparam, 0x40000000) == 0 then
+		ipLookup.numpadEnter = true
+	end
+end
+
+local function requestVerip()
+	if not modules.GeoIP then return end
+	local profile = validObservedTarget()
+	if not profile then
+		sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Nenhum jogador confirmado no /olhar.", -1)
+		return
+	end
+	if ipLookup.pending and os.time() - ipLookup.pending.at <= VERIP_WAIT then return end
+	ipLookup.pending = {id = profile.id, nickname = profile.nickname, at = os.time()}
+	local ok, message = pcall(sampSendChat, "/verip " .. profile.id)
+	if not ok then
+		ipLookup.pending = nil
+		print("[AdminGT] Falha ao enviar /verip: " .. tostring(message))
+	end
+end
+
+-- Resposta do servidor com IPv4 ou hash MD5, vinculada ao nick solicitado.
+local function handleVeripMessage(text)
+	local pending = ipLookup.pending
+	if not pending then return false end
+	if os.time() - pending.at > VERIP_WAIT then
+		ipLookup.pending = nil
+		return false
+	end
+	local nick, identifier, kind = IpLookup.parseServerMessage(text)
+	if not nick then return false end
+	nick = cleanPlayerText(nick):match("^%s*(.-)%s*$")
+	if nick:lower() ~= pending.nickname:lower() then return false end
+	ipLookup.pending = nil
+	ipLookup.queue[#ipLookup.queue + 1] = {id = pending.id, nickname = pending.nickname,
+		ip = kind == "ipv4" and identifier or nil, ipHash = kind == "md5" and identifier or nil}
+	return true
+end
+
+local function ipText(value)
+	local text = cleanPlayerText(u8:decode(value or "")):match("^%s*(.-)%s*$")
+	return text ~= "" and text or "?"
+end
+
+local function sendIpInfo(request, info)
+	local yes = function(value) return value and "sim" or "nao" end
+	local place = string.format("@IP de %s [%d]: %s, %s, %s, bairro %s", request.nickname, request.id,
+		ipText(info.country), ipText(info.region), ipText(info.city), info.district and info.district ~= "" and ipText(info.district) or "nao informado")
+	local network = string.format("@Provedor: %s | Movel: %s | VPN/Proxy: %s | Hospedagem: %s",
+		ipText(info.isp), yes(info.mobile), yes(info.proxy), yes(info.hosting))
+	local lines
+	if request.ipHash then
+		local basis = "aproximada"
+		if info.locationBasis == "proxy_exit" then basis = "saida do proxy"
+		elseif info.locationBasis == "network_infrastructure" then basis = "infraestrutura catalogada" end
+		place = string.format("@IP de %s [%d]: %s, %s, %s (%s).", request.nickname, request.id,
+			ipText(info.country), ipText(info.region), ipText(info.city), basis)
+		network = string.format("@Provedor: %s | Tipo: %s | Fonte: %s", ipText(info.isp), ipText(info.proxyType), ipText(info.source))
+	end
+	lines = {place, network}
+	if request.ipHash and info.historical then
+		lines[#lines + 1] = "@Registro historico RIPE; ultima aparicao em " .. ipText(info.sourceLastSeen) .. "."
+	end
+	print("[AdminGT] /verip " .. request.id .. ": " .. place .. " / " .. network)
+	local revision = ipLookup.revision
+	lua_thread.create(function()
+		for index, line in ipairs(lines) do
+			if index > 1 then wait(1200) end
+			if not modEnabled or not modules.GeoIP or revision ~= ipLookup.revision then return end
+			local ok, message = pcall(sampSendChat, line:sub(1, 140))
+			if not ok then print("[AdminGT] Falha ao enviar info do IP: " .. tostring(message)) end
+		end
+	end)
+end
+
+-- Uma consulta por vez, no loop principal e sem travar o jogo.
+local function processIpLookups()
+	if not ipLookup.job then
+		if not modEnabled or not modules.GeoIP then return end
+		local request = table.remove(ipLookup.queue, 1)
+		if not request then return end
+		local job, message
+		local outPath = observationLogPath() .. "\\verip_resposta.txt"
+		if request.ipHash then
+			job, message = IpLookup.startHash(request.ipHash, outPath)
+		else
+			job, message = IpLookup.start(request.ip, outPath)
+		end
+		if not job then
+			sampAddChatMessage("{8c8c8c}AdminGT: {FF6B6B}Consulta do IP falhou: " .. tostring(message), -1)
+			return
+		end
+		job.request = request
+		ipLookup.job = job
+		return
+	end
+	local ok, done = pcall(IpLookup.poll, ipLookup.job)
+	if ok and not done then return end
+	local job = ipLookup.job
+	ipLookup.job = nil
+	if job.discard or not modEnabled or not modules.GeoIP then return end
+	local info, err, resultKind
+	if ok then
+		if job.request.ipHash then info, err, resultKind = IpLookup.parseHash(job) else info, err = IpLookup.parse(job) end
+	else err = tostring(done) end
+	if not info then
+		if resultKind == "not_found" then
+			sampAddChatMessage(string.format("{8c8c8c}AdminGT: {FFCB77}Hash de %s [%d] sem correspondencia nas bases locais.",
+				job.request.nickname, job.request.id), -1)
+			print("[AdminGT] Hash do ID " .. job.request.id .. " sem correspondencia local.")
+			return
+		end
+		print("[AdminGT] Consulta do IP do ID " .. job.request.id .. " falhou: " .. tostring(err))
+		sampAddChatMessage("{8c8c8c}AdminGT: {FF6B6B}Consulta do IP falhou (" .. tostring(err) .. ").", -1)
+		return
+	end
+	if job.request.ipHash then
+		local basis = "Localizacao aproximada da conexao"
+		if info.locationBasis == "proxy_exit" then basis = "Ponto de saida do proxy"
+		elseif info.locationBasis == "network_infrastructure" then basis = "Infraestrutura catalogada" end
+		sampAddChatMessage(string.format("{8c8c8c}AdminGT: {FFFFFF}%s de %s [%d]: %s, %s, %s.",
+			basis, job.request.nickname, job.request.id, ipText(info.country), ipText(info.region), ipText(info.city)), -1)
+		sampAddChatMessage(string.format("{8c8c8c}AdminGT: {FFFFFF}Tipo: %s | Provedor: %s | Fonte: %s",
+			ipText(info.proxyType), ipText(info.isp), ipText(info.source)), -1)
+		if info.historical then
+			sampAddChatMessage("{8c8c8c}AdminGT: {FFCB77}Registro historico RIPE; ultima aparicao em " .. info.sourceLastSeen .. ".", -1)
+		end
+	end
+	sendIpInfo(job.request, info)
+end
+
+function var_0_2.onServerMessage(color, text)
+	if not modEnabled then return end
+	if modules.PrintShare then printShare:receive(text) end
+	if modules.Voice then voice:receive(text) end
+	if modules.GeoIP and ipLookup.pending and handleVeripMessage(text) then return end
+	local targetId, info = reportedPlayerId(text)
+	if targetId == nil then return end
+
+	if privateRuntime and privateRuntime:onReport(targetId, info) then return end
+	if targetId ~= watchedPlayerId then queueReport(targetId, info) end
+	-- Mantem a mensagem original no chat e nao altera o pacote.
+end
+
+function var_0_2.onSendCommand(command)
+	if sendingObservationCommand or type(command) ~= "string" then return end
+	local id = command:match("^%s*/[oO][lL][hH][aA][rR]%s+(%d+)%s*$")
+	id = tonumber(id)
+	if id and id <= 65534 then
+		stageObservedPlayer(id, nil, false, false)
+		pendingTargets = {}
+		lastObservationCommand = nil
+	end
+end
+
+function var_0_2.onSpectatePlayer(playerId, cameraType)
+	if watchedPlayerId ~= playerId then pendingTargets = {} end
+	stageObservedPlayer(playerId, nil, false, true)
+end
+
+function var_0_2.onTogglePlayerSpectating(state)
+	if state == false or state == 0 then
+		clearObservedPlayer("servidor encerrou o modo espectador")
+	end
+end
+
+-- O servidor passa a mostrar o veiculo quando o jogador observado esta num carro ou moto; o alvo continua o mesmo.
+-- Se o /olhar foi dado com o jogador ja dentro do veiculo, essa e a unica confirmacao que chega.
+function var_0_2.onSpectateVehicle(vehicleId, cameraType)
+	sprintMonitor:reset("jogador no veiculo")
+	if watchedPlayerId == nil then return end
+	if spectatorConfirmed then
+		print("[AdminGT] Espectador mudou para o veiculo " .. tostring(vehicleId) .. "; mantendo o ID " .. watchedPlayerId .. ".")
+		stageObservedPlayer(watchedPlayerId, nil, false, true)
+		return
+	end
+	print("[AdminGT] Espectador confirmado pelo veiculo " .. tostring(vehicleId) .. " para o ID " .. watchedPlayerId .. ".")
+	stageObservedPlayer(watchedPlayerId, nil, false, true)
+end
+
+function var_0_2.onPlayerQuit(playerId, reason)
+	cf.monitor:remove(playerId)
+	weaponMonitor:clearPlayer(playerId)
+	sprintMonitor:interrupt(playerId, "jogador desconectou")
+	removeQueuedReport(playerId)
+	if watchedPlayerId == playerId then clearObservedPlayer("jogador saiu do servidor") end
+end
+
+function var_0_2.onConnectionLost()
+	if cf.monitor.enabled then cf.disconnectReason = "conexao encerrada"; cf.monitor.players = {}; cf.monitor.alerts = {} end
+	printShare:reset()
+	voice:reset()
+	weaponMonitor:clearConnection()
+	pendingConnectionNotice = "Conexao perdida (evento recebido do SA-MP)."
+	reportQueue = {}
+	clearObservedPlayer("conexao encerrada")
+end
+
+function var_0_2.onConnectionClosed()
+	if cf.monitor.enabled then cf.disconnectReason = "conexao encerrada"; cf.monitor.players = {}; cf.monitor.alerts = {} end
+	printShare:reset()
+	voice:reset()
+	weaponMonitor:clearConnection()
+	pendingConnectionNotice = "Conexao encerrada (evento recebido do SA-MP)."
+	reportQueue = {}
+	clearObservedPlayer("conexao encerrada")
+end
+
+function var_0_2.onConnectionRejected(reason)
+	if cf.monitor.enabled then cf.disconnectReason = "conexao encerrada"; cf.monitor.players = {}; cf.monitor.alerts = {} end
+	printShare:reset()
+	voice:reset()
+	weaponMonitor:clearConnection()
+	pendingConnectionNotice = "Conexao rejeitada pelo servidor; motivo=" .. tostring(reason)
+	reportQueue = {}
+	clearObservedPlayer("conexao encerrada")
+end
+
+-- Prints de evento (Numpad /): 1o aperto = tipo, torcidas, /ad de inicio e print;
+-- 2o aperto = /ad de fim e print. Os links vao para um .txt semanal.
+local EVENT_KINDS = {"CF", "X5", "CAMP"}
+local EVENT_DIALOG_ID = 23817
+local EVENT_AD_DELAY = 1500
+local eventPrint = {state = nil, pending = {}, busy = false, hideHud = false, jobs = {}, lastPoll = nil, dirty = false}
+
+local function eventMessage(text, color)
+	sampAddChatMessage("{8c8c8c}AdminGT Evento: {" .. (color or "FFFFFF") .. "}" .. text, -1)
+end
+
+local function eventDirectory()
+	local parent = observationLogPath()
+	if not doesDirectoryExist(parent) then createDirectory(parent) end
+	local directory = parent .. "\\Prints"
+	if not doesDirectoryExist(directory) then createDirectory(directory) end
+	return directory
+end
+
+local function eventName(event)
+	return string.format("[%s] %s x %s", event.kind, event.teamA, event.teamB)
+end
+
+local function saveEventState()
+	local ok, message = pcall(function()
+		local saved, err = EventPrints.saveState(eventDirectory() .. "\\evento_aberto.txt", eventPrint.state, eventPrint.pending)
+		if not saved then error(err) end
+	end)
+	eventPrint.dirty = not ok
+	eventPrint.saveRetryAt = os.time() + 5
+	if not ok and eventPrint.saveError ~= tostring(message) then
+		print("[AdminGT] Falha ao salvar os eventos: " .. tostring(message))
+	end
+	eventPrint.saveError = not ok and tostring(message) or nil
+	return ok
+end
+
+local function cleanTeamName(value)
+	local text = cleanPlayerText(value):gsub("[%(%)%[%]]", "")
+	return (text:match("^%s*(.-)%s*$") or ""):sub(1, 24)
+end
+
+-- Mostra um dialogo e espera a resposta; um dialogo do servidor por cima cancela.
+local function eventDialog(caption, text, style)
+	sampShowDialog(EVENT_DIALOG_ID, caption, text, "OK", "Cancelar", style)
+	local shownAt = getGameTimer()
+	while true do
+		wait(0)
+		local responded, button, list, input = sampHasDialogRespond(EVENT_DIALOG_ID)
+		if responded then return button == 1, list, input end
+		if getGameTimer() - shownAt > 500 and (not sampIsDialogActive() or sampGetCurrentDialogId() ~= EVENT_DIALOG_ID) then
+			return false
+		end
+	end
+end
+
+local function sendEventAd(event, stage)
+	local ok, message = pcall(sampSendChat, string.format("/ad [%s] %s x %s - %s - (%s)",
+		event.kind, event.teamA, event.teamB, stage, event.day))
+	if not ok or message == false then error("falha ao enviar o /ad: " .. tostring(message)) end
+end
+
+local function startEventUpload(event, which)
+	local job, message = EventPrints.startUpload(event[which .. "Path"],
+		eventDirectory() .. "\\upload_" .. which .. "_" .. tostring(event.time) .. ".txt")
+	if not job then
+		event[which .. "Error"] = message
+		eventMessage("Falha ao enviar o print: " .. tostring(message), "FF6B6B")
+		return false
+	end
+	eventPrint.jobs[#eventPrint.jobs + 1] = {job = job, event = event, which = which}
+	return true
+end
+
+local function eventResult(event, which)
+	if event[which .. "Link"] then return event[which .. "Link"] end
+	if event[which .. "Error"] then
+		local name = event[which .. "Path"] and event[which .. "Path"]:match("[^\\]+$")
+		return "FALHOU " .. (name or "sem print")
+	end
+	return nil
+end
+
+-- Grava a linha quando o fim foi pedido e os dois envios terminaram (com link ou falha).
+local function tryFinishEvent(event)
+	if not event.finished or event.written or (event.retryAt and os.time() < event.retryAt) then return end
+	-- Reserva e confirma uma linha por vez, na ordem dos encerramentos.
+	if eventPrint.pending[1] ~= event then return end
+	local startText, endText = eventResult(event, "start"), eventResult(event, "end")
+	if not startText or not endText then return end
+	local ok, line, err = pcall(function()
+		local path = EventPrints.weekFile(eventDirectory(), event.time)
+		local prepared, prepareError = EventPrints.prepareEntry(path, event, startText, endText)
+		if not prepared then return nil, prepareError end
+		if not saveEventState() then return nil, "falha ao persistir a linha pendente" end
+		return EventPrints.appendEntry(path, event, startText, endText)
+	end)
+	if ok and line and modules.ForumEvents then
+		local found, localId = sampGetPlayerIdByCharHandle(PLAYER_PED)
+		local nick = found and safePlayerValue(sampGetPlayerNickname, localId, "") or ""
+		local queued, result, problem = pcall(forum.enqueue, forum, event, nick)
+		if not queued or not result then
+			ok, err = false, queued and problem or result
+			line = tostring(err or "falha ao guardar o evento para o forum")
+		end
+	end
+	if ok and line then
+		event.written = true
+		for index = #eventPrint.pending, 1, -1 do
+			if eventPrint.pending[index] == event then table.remove(eventPrint.pending, index) end
+		end
+		saveEventState()
+		print("[AdminGT] Evento salvo: " .. line)
+		eventMessage("Salvo no .txt da semana: " .. line, "7BE0A1")
+	else
+		event.retryAt = os.time() + 5
+		local failure = tostring(ok and err or line)
+		if event.writeError ~= failure then
+			print("[AdminGT] Falha ao salvar o evento: " .. failure)
+			eventMessage("Falha ao salvar o evento no .txt. Uma nova tentativa sera feita em 5 s.", "FF6B6B")
+		end
+		event.writeError = failure
+	end
+end
+
+-- Aperta o F8 do SA-MP (sem o painel na tela) e espera o arquivo terminar de ser gravado.
+local function captureEventPrint(event, which)
+	local label = which == "start" and "inicio" or "fim"
+	local directory = EventPrints.screensDir()
+	local before = EventPrints.listScreenshots(directory)
+	wait(EVENT_AD_DELAY)
+	eventPrint.hideHud = true
+	wait(50)
+	EventPrints.pressScreenshotKey(true)
+	wait(80)
+	EventPrints.pressScreenshotKey(false)
+	local path, lastSize, ready = nil, nil, false
+	local deadline = getGameTimer() + 10000
+	while not ready and getGameTimer() < deadline do
+		wait(250)
+		if not path then
+			path = EventPrints.findNewScreenshot(directory, before)
+			if path then
+				event[which .. "Path"] = path
+				saveEventState()
+			end
+		end
+		if path then
+			eventPrint.hideHud = false
+			ready, lastSize = EventPrints.fileReady(path, lastSize)
+		end
+	end
+	eventPrint.hideHud = false
+	if not ready then
+		event[which .. "Path"] = path
+		event[which .. "Error"] = "print nao encontrado"
+		saveEventState()
+		eventMessage("O print de " .. label .. " nao apareceu em " .. directory .. ". Tire com F8.", "FF6B6B")
+		return
+	end
+	event[which .. "Path"] = path
+	saveEventState()
+	eventMessage("Print de " .. label .. " feito (" .. path:match("[^\\]+$") .. "). Enviando ao Cloudflare R2...")
+	startEventUpload(event, which)
+	saveEventState()
+end
+
+local function startEventPrint(seed)
+	eventPrint.busy = true
+	lua_thread.create(function()
+		local ok, message = pcall(function()
+			local kind, teamA, teamB
+			if seed then
+				kind=seed.kind
+				teamA=cleanTeamName(u8:decode(seed.teamA));teamB=cleanTeamName(u8:decode(seed.teamB))
+				if not ({CF=true,X5=true,CAMP=true})[kind] or teamA=="" or teamB=="" then error("Confronto invalido") end
+			else
+			local chosen, list = eventDialog("Evento: tipo", "CF\nX5\nCAMP", 2)
+			kind = chosen and EVENT_KINDS[(tonumber(list) or -1) + 1]
+			if not kind then eventMessage("Evento cancelado."); return end
+			local okA, _, inputA = eventDialog("Evento " .. kind .. ": Torcida A", "{FFFFFF}Sigla da Torcida A (ex.: TFJ):", 1)
+			teamA = okA and cleanTeamName(inputA) or ""
+			if teamA == "" then eventMessage("Evento cancelado."); return end
+			local okB, _, inputB = eventDialog("Evento " .. kind .. ": " .. teamA .. " x Torcida B", "{FFFFFF}Sigla da Torcida B (ex.: TJG):", 1)
+			teamB = okB and cleanTeamName(inputB) or ""
+			if teamB == "" then eventMessage("Evento cancelado."); return end
+			end
+			local now = os.time()
+			local event = {kind = kind, teamA = teamA, teamB = teamB, day = os.date("%d/%m", now), time = now, agendaId = seed and seed.id or nil}
+			sendEventAd(event, "Inicio")
+			eventPrint.state = event
+			saveEventState()
+			print("[AdminGT] Evento aberto: " .. eventName(event))
+			captureEventPrint(event, "start")
+			eventMessage("Evento " .. eventName(event) .. " aberto. No fim, aperte / (numpad) de novo.")
+		end)
+		eventPrint.busy, eventPrint.hideHud = false, false
+		if not ok then
+			print("[AdminGT] Falha no print de evento: " .. tostring(message))
+			eventMessage("Falha no print de evento; veja o moonloader.log.", "FF6B6B")
+		end
+	end)
+end
+
+local function finishEventPrint()
+	local event = eventPrint.state
+	eventPrint.busy = true
+	lua_thread.create(function()
+		local ok, message = pcall(function()
+			sendEventAd(event, "Fim")
+			event.finished = true
+			eventPrint.pending[#eventPrint.pending + 1] = event
+			eventPrint.state = nil
+			saveEventState()
+			if event.agendaId then
+				agenda:init()
+				if not agenda:markFinished(event.agendaId) then eventMessage("Evento encerrado; falha ao guardar a marcacao na agenda.") end
+			end
+			print("[AdminGT] Evento encerrado: " .. eventName(event))
+			captureEventPrint(event, "end")
+		end)
+		eventPrint.busy, eventPrint.hideHud = false, false
+		if not ok then
+			print("[AdminGT] Falha no print de fim: " .. tostring(message))
+			if event.finished then
+				event.endError = event.endError or tostring(message)
+				saveEventState()
+			else
+				eventMessage("O /ad de fim falhou; o evento continua aberto. Tente de novo.", "FF6B6B")
+			end
+		end
+		tryFinishEvent(event)
+	end)
+end
+
+local function onEventKey()
+	if not modules.EventPrints then return end
+	if eventPrint.busy or printShare.capturing then
+		eventMessage("Aguarde: o print anterior ainda esta em andamento.")
+	elseif eventPrint.state then
+		finishEventPrint()
+	else
+		startEventPrint()
+	end
+end
+
+agenda = Agenda.new(var_0_3, tostring, {
+	getActive=function()
+		local state=eventPrint.state
+		local view=state and {agendaId=state.agendaId,kind=state.kind,time=state.time,teamA=u8(state.teamA),teamB=u8(state.teamB)} or nil
+		return view, eventPrint.busy or printShare.capturing or not modEnabled
+			or not modules.EventPrints or not modules.AgendaCF or not isSampAvailable()
+	end,
+	action=function(stage, selected)
+		local canStart, canFinish=agenda:permissions(selected)
+		if stage=="start" and canStart then agenda.cursor=false;startEventPrint(selected)
+		elseif stage=="finish" and canFinish then agenda.cursor=false;finishEventPrint()
+		else eventMessage("Acao indisponivel. Confira o confronto aberto, a data e os modulos de eventos.") end
+	end
+})
+
+-- Confere os envios em andamento sem travar o jogo.
+local function processEventUploads()
+	if #eventPrint.jobs == 0 and #eventPrint.pending == 0 and not eventPrint.dirty then return end
+	local now = getGameTimer()
+	if eventPrint.lastPoll and now >= eventPrint.lastPoll and now - eventPrint.lastPoll < 250 then return end
+	eventPrint.lastPoll = now
+	for index = #eventPrint.jobs, 1, -1 do
+		local entry = eventPrint.jobs[index]
+		local ok, done = pcall(EventPrints.pollUpload, entry.job)
+		if not ok then
+			entry.job.done, entry.job.error, done = true, tostring(done), true
+		end
+		if done then
+			table.remove(eventPrint.jobs, index)
+			local event, which = entry.event, entry.which
+			local label = which == "start" and "inicio" or "fim"
+			if entry.job.link then
+				event[which .. "Link"] = entry.job.link
+				print("[AdminGT] Print de " .. label .. " de " .. eventName(event) .. ": " .. entry.job.link)
+				eventMessage("Link do print de " .. label .. ": " .. entry.job.link, "7BE0A1")
+			else
+				event[which .. "Error"] = entry.job.error
+				print("[AdminGT] Envio do print de " .. label .. " falhou: " .. tostring(entry.job.error))
+				eventMessage("Envio do print de " .. label .. " falhou; veja o moonloader.log.", "FF6B6B")
+			end
+			saveEventState()
+			tryFinishEvent(event)
+		end
+	end
+	for index = #eventPrint.pending, 1, -1 do tryFinishEvent(eventPrint.pending[index]) end
+	if eventPrint.dirty and os.time() >= eventPrint.saveRetryAt then saveEventState() end
+end
+
+-- Retoma o evento aberto e os encerramentos que ainda aguardam envio ou escrita.
+local function loadEventState()
+	if eventPrint.loaded then return end
+	local ok, event, pending = pcall(EventPrints.loadState, eventDirectory() .. "\\evento_aberto.txt")
+	if not ok then print("[AdminGT] Falha ao ler os eventos: " .. tostring(event)); return end
+	eventPrint.loaded = true
+	eventPrint.state, eventPrint.pending = event, pending or {}
+	local function resumeUpload(record, which)
+		if record[which .. "Link"] or record[which .. "Error"] then return end
+		if record[which .. "Path"] then
+			startEventUpload(record, which)
+		else
+			record[which .. "Error"] = "jogo encerrado antes do print de " .. (which == "start" and "inicio" or "fim")
+		end
+	end
+	if event then
+		resumeUpload(event, "start")
+		eventMessage("Evento " .. eventName(event) .. " (" .. event.day .. ") continua aberto. Aperte / (numpad) para o fim.")
+	end
+	for _, record in ipairs(eventPrint.pending) do
+		resumeUpload(record, "start")
+		resumeUpload(record, "end")
+	end
+	if event or #eventPrint.pending > 0 then saveEventState() end
+end
+
+local function setModuleEnabled(key, enabled)
+	if modules[key] == enabled then return end
+	if key == "EventPrints" and not enabled and eventPrint.busy then
+		eventMessage("Aguarde o print em andamento terminar para desativar o modulo.")
+		return
+	end
+
+	local previous = modules[key]
+	modules[key] = enabled
+	local ok, saved = pcall(SaveToINI)
+	if not ok or saved == false then
+		modules[key] = previous
+		sampAddChatMessage("{8c8c8c}AdminGT: {FF6B6B}Nao foi possivel salvar o modulo. Verifique a pasta de configuracoes.", -1)
+		return
+	end
+
+	if privateRuntime then privateRuntime:moduleChanged(key,enabled) end
+	if key == "Trajectories" and not enabled then
+		clearTrackedBullets()
+	elseif key == "NoReload" then
+		weaponMonitor:setTarget(enabled and watchedPlayerId or nil)
+		if enabled and not weaponMonitorReady then initializeWeaponMonitor() end
+	elseif key == "Sprint" then
+		sprintMonitor:setTarget(enabled and watchedPlayerId or nil)
+		lastSprintPoll = nil
+	elseif key == "Wallshots" and not enabled then
+		pendingWallChecks, lastWallshotAlert = {}, nil
+	elseif key == "Obs" then
+		if enabled then
+			local profile = validObservedTarget()
+			if profile then obsBridge:observe(profile) end
+		else
+			obsBridge:stop("gravacao automatica desativada no menu")
+		end
+	elseif key == "GeoIP" and not enabled then
+		resetIpLookup()
+	elseif key == "EventPrints" and enabled then
+		loadEventState()
+	elseif key == "ForumEvents" then
+		forum:setEnabled(enabled and modEnabled)
+	elseif key == "AgendaCF" then
+		agenda:setEnabled(enabled and modEnabled)
+	elseif key == "ModUpdates" then
+		updater:setEnabled(enabled)
+	elseif key == "PrintShare" and not enabled then
+		printShare:reset()
+	elseif key == "Voice" and not enabled then
+		voice:reset()
+	elseif key == "AdminKeys" and not enabled then
+		countdown, vidaConfirm = nil, nil
+	end
+end
+
+local hotkeyCodes = {0x2E, 0x31, 0x61, 0x32, 0x62, 0x33, 0x63, 0x6A,
+	0x34, 0x64, 0x35, 0x65, 0x36, 0x66, 0x37, 0x67, 0x38, 0x68, 0x39, 0x69, 0x30, 0x60, 0xBE, 0x6E, 0x6F}
+hotkeyCodes[#hotkeyCodes + 1] = PrintShare.cursorKey
+if optionalAuto then for _,code in ipairs(optionalAuto.keys or {}) do hotkeyCodes[#hotkeyCodes+1]=code end end
+local hotkeyDown = {}
+local hotkeysNeedRelease = false
+
+local function inputFlag(value)
+	return value == true or (type(value) == "number" and value ~= 0)
+end
+
+local function interfaceInputActive(getter)
+	return type(getter) == "function" and inputFlag(getter())
+end
+
+local function processAdminKeys()
+	local edgeReader = type(wasKeyPressed) == "function" and wasKeyPressed or isKeyJustPressed
+	local physicalReader = type(isKeyDown) == "function" and isKeyDown or nil
+	if not physicalReader and type(edgeReader) ~= "function" then return end
+
+	local pressed, anyDown = {}, false
+	-- Le e limpa sempre: um Enter dado no chat ou num dialogo nao fica acumulado.
+	local numpadEnter = ipLookup.numpadEnter
+	ipLookup.numpadEnter = false
+	-- Sempre le TODAS as teclas, inclusive durante a digitacao: nenhuma fica acumulada.
+	for _, code in ipairs(hotkeyCodes) do
+		if physicalReader then
+			local down = inputFlag(physicalReader(code))
+			pressed[code] = down and not hotkeyDown[code]
+			hotkeyDown[code] = down
+			anyDown = anyDown or down
+		else
+			pressed[code] = inputFlag(edgeReader(code))
+			anyDown = anyDown or pressed[code]
+		end
+	end
+
+	if main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or interfaceInputActive(sampIsChatInputActive)
+		or interfaceInputActive(sampIsDialogActive)
+		or interfaceInputActive(isSampfuncsConsoleActive)
+		or interfaceInputActive(isPauseMenuActive) then
+		hotkeysNeedRelease = true
+		queueClearHold = nil
+		return
+	end
+	-- Ao fechar o chat, aguarda soltar todas as teclas antes de aceitar novo atalho.
+	if hotkeysNeedRelease then
+		if not anyDown then hotkeysNeedRelease = false end
+		queueClearHold = nil
+		return
+	end
+
+	if pressed[0x2E] then setModEnabled(not modEnabled); return end
+	if not modEnabled then queueClearHold = nil; return end
+	if modules.PrintShare and pressed[PrintShare.cursorKey] and (printShare.viewer.v or #printShare.notice > 0) then
+		printShare:toggleCursor()
+		queueClearHold = nil
+		return
+	end
+	if printShare.viewer.v or printShare.cursor then queueClearHold = nil; return end
+
+	-- Numpad *: soltar antes de 5 s olha a proxima denuncia; segurar 5 s zera a fila.
+	if physicalReader then
+		local now = getGameTimer()
+		if hotkeyDown[0x6A] then
+			if not queueClearHold then
+				queueClearHold = {since = now, cleared = false}
+			elseif not queueClearHold.cleared and now - queueClearHold.since >= QUEUE_CLEAR_HOLD then
+				queueClearHold.cleared = true
+				local removed = #reportQueue
+				reportQueue = {}
+				sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Fila de denuncias zerada (" .. removed .. " jogadores).", -1)
+			end
+		elseif queueClearHold then
+			if not queueClearHold.cleared then olharNextReport() end
+			queueClearHold = nil
+		end
+	elseif pressed[0x6A] then
+		olharNextReport()
+	end
+	if privateRuntime and privateRuntime:onKeys(pressed) then return end
+	if pressed[0x6F] then
+		onEventKey()
+	elseif numpadEnter then
+		requestVerip()
+	elseif not modules.AdminKeys then
+		return
+	elseif pressed[0x31] or pressed[0x61] then
+		sendObservedAction("tapa")
+	elseif pressed[0x32] or pressed[0x62] then
+		sendObservedAction("slaprt")
+	elseif pressed[0x33] or pressed[0x63] then
+		sendReportNotice()
+	elseif pressed[0x34] or pressed[0x64] then
+		sendObservedAction("antirt")
+	elseif pressed[0x35] or pressed[0x65] then
+		sendObservedAction("slap")
+	elseif pressed[0x36] or pressed[0x66] then
+		sendObservedAction("testert")
+	elseif pressed[0x37] or pressed[0x67] then
+		sendObservedAction("ad")
+	elseif pressed[0x38] or pressed[0x68] then
+		startObservedCountdown()
+	elseif pressed[0x39] or pressed[0x69] then
+		requestVida()
+	elseif pressed[0x30] or pressed[0x60] then
+    	sendObservedAction("olhar")
+	elseif pressed[0xBE] or pressed[0x6E] then
+    	sendObservedAction("olharoff")
+	end
+end
+
+-- Tiro atraves de parede: testa se algo solido fica entre a arma e o ponto acertado.
+local WALLSHOT_MARGIN = 0.6
+local WALLSHOT_ALERT_COOLDOWN = 3000
+local WALLSHOT_SOUND = 1052
+local WALLSHOT_MAX_PENDING = 32
+
+local function wallBetween(origin, target)
+	local dx, dy, dz = target.x - origin.x, target.y - origin.y, target.z - origin.z
+	local length = math.sqrt(dx * dx + dy * dy + dz * dz)
+	if length < WALLSHOT_MARGIN * 2 + 0.5 then return false end
+	-- Encurta as pontas para nao contar a propria arma nem o corpo do alvo.
+	local a = WALLSHOT_MARGIN / length
+	local b = 1 - a
+	-- Ignora vidro e grades (see-through e shoot-through), carros e jogadores.
+	local blocked = processLineOfSight(origin.x + dx * a, origin.y + dy * a, origin.z + dz * a,
+		origin.x + dx * b, origin.y + dy * b, origin.z + dz * b,
+		true, false, false, true, false, true, true, true)
+	return blocked == true
+end
+
+-- Roda no loop principal, fora do evento de rede.
+local function processWallChecks()
+	if not modules.Wallshots or #pendingWallChecks == 0 then return end
+	local checks = pendingWallChecks
+	pendingWallChecks = {}
+	if type(processLineOfSight) ~= "function" then return end
+	for _, check in ipairs(checks) do
+		if shotStats and shotStats.id == check.id then
+			local ok, blocked = pcall(wallBetween, check.origin, check.target)
+			if not ok then
+				print("[AdminGT] Falha ao testar parede: " .. tostring(blocked))
+			elseif blocked then
+				shotStats.wallHits = (shotStats.wallHits or 0) + 1
+				print(string.format("[AdminGT] Possivel tiro atraves de parede do ID %d (%d no total).", check.id, shotStats.wallHits))
+				if observedPlayer and observedPlayer.id == check.id then saveAction("parede", observedPlayer) end
+				local now = getGameTimer()
+				if not lastWallshotAlert or now - lastWallshotAlert >= WALLSHOT_ALERT_COOLDOWN then
+					lastWallshotAlert = now
+					sampAddChatMessage(string.format("{FF6B6B}AdminGT: {FFFFFF}Acerto atraves de parede detectado (%d no total).", shotStats.wallHits), -1)
+					pcall(addOneOffSound, 0, 0, 0, WALLSHOT_SOUND)
+				end
+			end
+		end
+	end
+end
+
+local function processAdminRuntime()
+	if pendingConnectionNotice then
+		print("[AdminGT] " .. pendingConnectionNotice)
+		pendingConnectionNotice = nil
+	end
+	if not isSampAvailable() then
+		weaponMonitor:clearConnection()
+		if privateRuntime then privateRuntime:reset() end
+		pendingTargets = {}
+		lastObservationCommand = nil
+		reportQueue = {}
+		clearObservedPlayer("SA-MP indisponivel")
+		return
+	end
+	if modEnabled then processObservedProfile() end
+	processAdminKeys()
+	if not modEnabled then return end
+	if privateRuntime then privateRuntime:tick() end
+	refreshObservedPlayer()
+	updateObservedCountdown()
+	processWallChecks()
+	processWeaponMonitor()
+	processSprintMonitor()
+	if #pendingTargets == 0 then return end
+
+	local now = getGameTimer()
+	if lastObservationCommand and now >= lastObservationCommand and now - lastObservationCommand < 150 then
+		return
+	end
+	lastObservationCommand = now
+	local report = table.remove(pendingTargets, 1)
+	local targetId = report.id
+	-- Um report antigo nao deve fazer voltar ao alvo anterior depois de trocar /olhar.
+	if report.repeatCurrent and targetId ~= watchedPlayerId then return end
+	local ok, message = pcall(function()
+		if sampIsPlayerConnected(targetId) then
+			sendingObservationCommand = true
+			local sent, sendError = pcall(sampSendChat, "/olhar " .. targetId)
+			sendingObservationCommand = false
+			if not sent then error(sendError) end
+			stageObservedPlayer(targetId, report.info, true, spectatorConfirmed and watchedPlayerId == targetId)
+			if privateRuntime then privateRuntime:onSelected(report) end
+		else
+			if watchedPlayerId == targetId then clearObservedPlayer("jogador desconectou") end
+			print("[AdminGT] Jogador ID " .. targetId .. " desconectado; comando ignorado.")
+		end
+	end)
+	if not ok then
+		print("[AdminGT] Falha ao enviar /olhar " .. targetId .. ": " .. tostring(message))
+	end
+end
+
+-- Escala do painel: 1 = tamanho original, 0.5 = metade. Fonte e espacos acompanham.
+local HUD_SCALE = 0.5
+
+-- Painel local, sem janela, cursor ou textdraw enviado ao servidor.
+local function drawModHud()
+	if not modEnabled or not modules.Hud or isPauseMenuActive() or type(renderCreateFont) ~= "function" then return end
+	-- Fora do print de evento.
+	if eventPrint.hideHud or printShare.capturing then return end
+	local sw, sh = getScreenResolution()
+	local size = math.max(6, math.floor(math.max(9, math.min(14, sh / 65)) * HUD_SCALE + 0.5))
+	if not hudFont or hudFontSize ~= size then
+		if hudFont and type(renderReleaseFont) == "function" then renderReleaseFont(hudFont) end
+		hudFont = renderCreateFont("Tahoma", size, 5)
+		hudFontSize = size
+	end
+	-- O tamanho pedido a renderCreateFont nao e a altura final dos caracteres.
+	local fontHeight = type(renderGetFontDrawHeight) == "function" and renderGetFontDrawHeight(hudFont) or math.ceil(size * 1.4)
+	if type(fontHeight) ~= "number" or fontHeight <= 0 then fontHeight = math.ceil(size * 1.4) end
+	local measure = type(renderGetFontDrawTextLength) == "function"
+		and function(value) return renderGetFontDrawTextLength(hudFont, value) end
+		or function(value) return #value * size * 0.6 end
+
+	local white, muted, accent, good, warn = 0xFFF2F5FA, 0xFF8FA0B5, 0xFF57D7EE, 0xFF7BE0A1, 0xFFFFCB77
+	local bad = 0xFFFF6B6B
+	local line = math.ceil(fontHeight)
+	local row = line + math.max(2, math.floor(line * 0.35))
+	local padding = math.max(5, math.floor(line * 0.7))
+	local sectionGap = math.floor(row * 0.6)
+	local columnGap = math.max(5, math.floor(line * 0.8))
+
+	local player = observedPlayer
+	local weaponView = weaponMonitor:view()
+	local sprintView = sprintMonitor:view()
+	local obsView = obsBridge:view(player and player.nickname)
+	local previousNoReload = player and player.detailsLoaded and spectatorConfirmed
+		and noReloadHistory:view(player.nickname, os.date("%d/%m/%Y")) or nil
+	local noReloadBefore = previousNoReload and string.format("%d hoje / %d total", previousNoReload.previousToday, previousNoReload.previousTotal) or "--"
+	local noReloadLast = previousNoReload and previousNoReload.previousLastAt and previousNoReload.previousLastAt:sub(1,16) or "--"
+	local olharText = "--"
+	if player then
+		olharText = spectatorConfirmed and "OK" or "pendente"
+		if spectatorConfirmed and observedSince and observedSince.id == player.id then
+			local seconds = math.max(0, os.time() - observedSince.at)
+			olharText = string.format("OK   %02d:%02d", math.floor(seconds / 60), seconds % 60)
+		end
+	end
+	local historyText = "--"
+	if player then
+		local entry = observationHistory[player.nickname]
+		historyText = entry and string.format("%dx hoje, %d total", entry.days[os.date("%d/%m/%Y")] or 0, entry.total) or "nenhum registro"
+	end
+    local cfStats = cf.monitor:stats()
+	local info = {
+        {"Modo CF", cf.monitor.enabled and string.format("%d monitorados | %d com colete", cfStats.tracked, cfStats.withArmor) or "DESATIVADO",
+            cf.monitor.enabled and good or muted},
+		{"Traces", trackedPlayerId ~= nil and ("somente ID " .. trackedPlayerId) or "todos"},
+		{"Jogador", player and (player.nickname .. " [" .. player.id .. "]") or "--"},
+		{"Olhar", olharText, player and (spectatorConfirmed and good or warn) or muted},
+		{"Ping", player and (player.ping .. " ms   Score " .. player.score) or "--"},
+		{"OBS", modules.Obs and obsView.label or "DESATIVADO", obsView.active and ((obsView.paused or obsView.reconnecting) and warn or good) or warn},
+		{"Video", u8:decode(obsView.file)},
+		{"Video ant.", u8:decode(obsView.previousLabel)},
+		{"Tiros", player and shotSummary() or "--"},
+		{"Arma", player and weaponView.weapon or "--"},
+		{"Cap. pente", player and weaponView.capacity or "--"},
+		{"Recarga GTA", player and weaponView.reload or "--"},
+		{"Sequencia", player and weaponView.sequence or "--", weaponView.suspicious and bad or white},
+		{"No-reload", not modules.NoReload and "DESATIVADO" or player and (weaponMonitorReady and weaponView.status or "perfis GTA indisponiveis") or "--", weaponView.suspicious and warn or muted},
+		{"Parede", player and shotStats and (shotStats.wallHits or 0) > 0 and string.format("%d acerto(s) suspeito(s)", shotStats.wallHits) or (player and "nenhum" or "--"),
+			player and shotStats and (shotStats.wallHits or 0) > 0 and bad or muted},
+		{"Historico", historyText},
+		{"Corrida", not modules.Sprint and "DESATIVADO" or player and sprintView.label or "--", sprintView.suspicious and warn or muted},
+		{"NR antes", noReloadBefore, previousNoReload and previousNoReload.previousTotal > 0 and warn or muted},
+		{"Ultimo NR", noReloadLast},
+		{"Motivo", player and player.reason or "--"},
+		{"Contagem", countdown and (countdown.value == 0 and "0 - finalizada" or tostring(countdown.value)) or "--", countdown and warn or muted},
+		{"Evento", eventPrint.state and (eventName(eventPrint.state) .. " - falta FIM")
+			or (eventPrint.busy and "fazendo print..." or (#eventPrint.jobs > 0 and ("enviando " .. #eventPrint.jobs .. " print(s)") or "--")),
+			(eventPrint.state or eventPrint.busy or #eventPrint.jobs > 0) and warn or muted}
+	}
+	if privateRuntime then table.insert(info,2,privateRuntime:hudRow(watchedPlayerId,good,warn)) end
+	-- Mais recente primeiro.
+	local queue = {}
+	for index = #reportQueue, 1, -1 do
+		local entry = reportQueue[index]
+		queue[#queue + 1] = {tostring(entry.id), string.format("%s x%d - %s", entry.nickname, entry.count, entry.reason),
+			entry.count > 1 and warn or white}
+	end
+	local queueTotal = 0
+	for _, entry in ipairs(reportQueue) do queueTotal = queueTotal + entry.count end
+	local now = getGameTimer()
+	local queueTitle = string.format("FILA DE DENUNCIAS: %d (%d jogadores)", queueTotal, #reportQueue)
+	local queueTitleColor = accent
+	if queueClearHold and not queueClearHold.cleared and now - queueClearHold.since >= 500 then
+		local remaining = math.max(0, QUEUE_CLEAR_HOLD - (now - queueClearHold.since))
+		queueTitle = string.format("ZERANDO A FILA EM %d s...", math.ceil(remaining / 1000))
+		queueTitleColor = warn
+	end
+	local vidaArmed = vidaConfirm and now >= vidaConfirm.at and now - vidaConfirm.at <= VIDA_CONFIRM_WINDOW
+	local commands = {
+		{"DEL", "Liga / desliga o mod"},
+		{"1", "/tapa ID"},
+		{"2", "/slaprt ID"},
+		{"3", "@ Lendo o RPT (adm)"},
+		{"4", "/antirt ID"},
+		{"5", "/slap ID"},
+		{"6", "/testert ID"},
+		{"7", "Aviso /ad com o nick"},
+		{"8", string.format("/ad %d ate 0 (8 cancela)", COUNTDOWN_START)},
+		{"9", vidaArmed and "APERTE 9 DE NOVO" or "/vida ID 0 (aperte 2x)", vidaArmed and warn or white},
+		{"0", "/olhar ID"},
+		{".", "/olhar off"},
+		{"*", "RPT mais recente (segure 5 s: zera)"},
+		{"/", "Print de evento (inicio / fim)"},
+		{"Enter", "/verip ID (IP ou MD5, numpad)"},
+		{"F11", "Toque: print | Segure: voz"}
+	}
+	if privateRuntime then table.insert(commands,2,privateRuntime:shortcut()) end
+	local title, version = "AdminGT", "2.5.2 | ADMIN"
+	local footer = "/agt config    /agt ID    /agt videos    /agt gradecf"
+
+	-- A largura acompanha o texto, limitada a uma faixa da tela.
+	local infoLabel, keyLabel, queueLabel = 0, 0, 0
+	for _, item in ipairs(info) do infoLabel = math.max(infoLabel, measure(item[1])) end
+	for _, item in ipairs(commands) do keyLabel = math.max(keyLabel, measure(item[1])) end
+	for _, item in ipairs(queue) do queueLabel = math.max(queueLabel, measure(item[1])) end
+	local content = math.max(measure(title) + columnGap + measure(version), measure(footer))
+	for _, item in ipairs(info) do content = math.max(content, infoLabel + columnGap + measure(cleanPlayerText(item[2]))) end
+	for _, item in ipairs(commands) do content = math.max(content, keyLabel + columnGap + measure(item[2])) end
+	local bar = 2
+	local width = math.floor(math.max(240 * HUD_SCALE, math.min(content + padding * 2 + bar, sw * 0.30 * HUD_SCALE)))
+
+	local height = padding * 2 + row * (2 + #info + #commands + 1) + sectionGap * 3
+	if #queue > 0 then height = height + row * (1 + #queue) + sectionGap end
+	local margin = math.max(8, math.floor(sw * 0.006))
+	local x = sw - width - margin
+	-- Fica entre o HUD do topo e a logo do servidor no canto inferior.
+	local y = math.floor(sh * 0.30)
+	local bottom = math.floor(sh * 0.80)
+	if y + height > bottom then y = math.max(12, bottom - height) end
+
+	renderDrawBox(x, y, width, height, 0xD0121924)
+	renderDrawBox(x, y, bar, height, accent)
+	local left, right = x + bar + padding, x + width - padding
+	local cursor = y + padding
+
+	local function fit(value, maxWidth)
+		if maxWidth <= 0 then return "" end
+		if measure(value) <= maxWidth then return value end
+		while #value > 0 and measure(value .. "...") > maxWidth do value = value:sub(1, -2) end
+		return value .. "..."
+	end
+	local function drawRow(label, value, color, labelWidth, labelColor)
+		renderFontDrawText(hudFont, label, left, cursor, labelColor or muted)
+		local valueX = left + labelWidth + columnGap
+		renderFontDrawText(hudFont, fit(cleanPlayerText(value), right - valueX), valueX, cursor, color or white)
+		cursor = cursor + row
+	end
+	local function separator()
+		renderDrawBox(left, cursor + math.floor((sectionGap - (row - line)) / 2), right - left, 1, 0x30FFFFFF)
+		cursor = cursor + sectionGap
+	end
+
+	renderFontDrawText(hudFont, title, left, cursor, accent)
+	renderFontDrawText(hudFont, version, right - measure(version), cursor, muted)
+	cursor = cursor + row
+	separator()
+	for _, item in ipairs(info) do drawRow(item[1], item[2], item[3], infoLabel) end
+	separator()
+	if #queue > 0 then
+		renderFontDrawText(hudFont, fit(queueTitle, right - left), left, cursor, queueTitleColor)
+		cursor = cursor + row
+		for _, item in ipairs(queue) do drawRow(item[1], item[2], item[3], queueLabel, accent) end
+		separator()
+	end
+	renderFontDrawText(hudFont, "ATALHOS", left, cursor, accent)
+	cursor = cursor + row
+	for _, item in ipairs(commands) do drawRow(item[1], item[2], item[3] or white, keyLabel, accent) end
+	separator()
+	renderFontDrawText(hudFont, fit(footer, right - left), left, cursor, muted)
+end
+
+function main()
+	if not isSampLoaded() or not isSampfuncsLoaded() then
+		return
+	end
+
+	while not isSampAvailable() do
+		wait(100)
+	end
+
+	sampAddChatMessage(string.format("{8c8c8c}AdminGT: {ffffff}Autor: {8c8c8c}Dima_Fax{ffffff}. Configurações: {8c8c8c}/agt{ffffff}."), 16777215)
+	LoadingINI()
+	forum:setEnabled(modEnabled and modules.ForumEvents)
+	agenda:setEnabled(modEnabled and modules.AgendaCF)
+	updater:setEnabled(modules.ModUpdates)
+	if modules.NoReload then initializeWeaponMonitor() end
+	loadObservationHistory()
+	initializeObsBridge()
+	if modules.EventPrints then loadEventState() end
+	Register_CMD()
+	local voiceDirectory = observationLogPath()
+
+	while true do
+		wait(1)
+		gradeCF:update()
+		processAdminRuntime()
+		processObsBridge()
+		processEventUploads()
+		agenda:update()
+		updater:poll()
+		if updater.phase=="waiting" and not updater.announced then updater.announced=true;eventMessage(updater:statusText()) end
+		local forumNotice = forum:poll()
+		if forum.justLinked then forum.justLinked=nil;setModuleEnabled("ForumEvents",true);forum:setEnabled(modEnabled and modules.ForumEvents) end
+		if forumNotice then print("[AdminGT Forum] " .. forumNotice);eventMessage(forumNotice) end
+		processIpLookups()
+		processCF()
+
+		local connected = isSampAvailable()
+		local voiceEnabled = connected and modEnabled and modules.Voice
+		local canUseF11 = connected and modEnabled and voiceFocused and not main_window_state.v and not cf.window.v and not forum:isOpen() and not agenda:isOpen()
+			and not printShare.viewer.v and not printShare.cursor and not eventPrint.busy and not printShare.capturing
+			and not interfaceInputActive(sampIsChatInputActive) and not interfaceInputActive(sampIsDialogActive)
+			and not interfaceInputActive(isSampfuncsConsoleActive) and not interfaceInputActive(isPauseMenuActive)
+		local tap, recordingHeld = F11:update(canUseF11, voiceEnabled)
+		if voiceEnabled or voice.record or voice.playing or voice.upload or voice.download or voice.cancelRequested or voice.keyHeld then
+			voice:update(recordingHeld, voiceEnabled, canUseF11, voiceDirectory)
+		end
+		if tap and modules.PrintShare then
+			local found, id = sampGetPlayerIdByCharHandle(PLAYER_PED)
+			local sender = found and sampGetPlayerNickname(id) or nil
+			local target = validObservedTarget()
+			printShare:start(eventDirectory(), sender, target and target.id)
+		end
+		if not connected and printShare.connected then printShare:reset() end
+		printShare.connected = connected
+		if printShare.upload or printShare.download or printShare.openRequest or printShare.texture then
+			printShare:update(eventDirectory())
+		end
+		local showPrint = connected and modEnabled and modules.PrintShare and not printShare.capturing and not eventPrint.hideHud
+			and (printShare.viewer.v or #printShare.notice > 0)
+		var_0_3.Process = main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or showPrint or (agenda.enabled and agenda.window.v and not eventPrint.hideHud and not printShare.capturing)
+		var_0_3.ShowCursor = main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or (showPrint and (printShare.cursor or printShare.viewer.v)) or false
+		var_0_3.DisableInput = not var_0_3.ShowCursor
+		_, ID = sampGetPlayerIdByCharHandle(PLAYER_PED)
+		cf.localId = ID
+
+		if modEnabled and not isPauseMenuActive() then
+			drawModHud()
+			if modules.Trajectories and not printShare.capturing then
+				local projection = readBulletProjection()
+				local now = os.time()
+				drawBulletGroup(MeBulletSync, var_0_5.Me, projection, now)
+				drawBulletGroup(BulletSync, var_0_5.Other, projection, now)
+			end
+		end
+	end
+end
+
+function var_0_3.OnDrawFrame()
+	cf:draw()
+	forum:draw()
+	if not eventPrint.hideHud and not printShare.capturing then agenda:draw() end
+	local var_2_0, var_2_1 = getScreenResolution()
+	if printShare.connected and modEnabled and modules.PrintShare and not eventPrint.hideHud then
+		printShare:draw(var_2_0, var_2_1, printShare.cursor or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen())
+	end
+
+	if main_window_state.v then
+		var_0_3.SetNextWindowPos(var_0_3.ImVec2(var_2_0 / 2, var_2_1 / 2), var_0_3.Cond.FirstUseEver, var_0_3.ImVec2(0.5, 0.5))
+		var_0_3.SetNextWindowSize(var_0_3.ImVec2(530, 520), var_0_3.Cond.FirstUseEver)
+		local visible = var_0_3.Begin(u8("Configurações | AdminGT por Dima_Fax"), main_window_state)
+		if not visible then var_0_3.End(); return end
+		if var_0_3.CollapsingHeader(u8("Módulos"), var_0_3.TreeNodeFlags.DefaultOpen) then
+			for _, option in ipairs(moduleOptions) do
+				local key, label = option[1], option[2]
+				local checked = var_0_3.ImBool(modules[key])
+				if var_0_3.Checkbox(u8(label), checked) then
+					setModuleEnabled(key, checked.v)
+				end
+			end
+			var_0_3.TextDisabled(u8("As alterações dos módulos são salvas na hora."))
+		end
+		if var_0_3.CollapsingHeader("Agenda CF e atualizacoes") then
+			var_0_3.TextUnformatted("/agt cf: cursor do painel compacto | Expandir: lista da semana")
+			var_0_3.PushTextWrapPos(0)
+			var_0_3.TextUnformatted(u8(agenda.status))
+			var_0_3.TextUnformatted(u8(updater:statusText()))
+			var_0_3.PopTextWrapPos()
+			if var_0_3.Button("Sincronizar agenda") then agenda:refresh() end
+			var_0_3.SameLine()
+			if var_0_3.Button("Verificar atualizacao") then updater:check() end
+		end
+		if var_0_3.CollapsingHeader(u8("Compartilhar prints")) then
+			var_0_3.TextUnformatted("F11: toque para enviar um print.")
+			var_0_3.TextUnformatted(u8("Segure F11 para gravar voz, se o módulo estiver ativo."))
+			var_0_3.TextUnformatted("F12 ativa o cursor do aviso ou fecha o visualizador.")
+		end
+		var_0_3.Separator()
+		var_0_3.Text(u8(trackedPlayerId ~= nil and ("Filtro: jogador ID " .. trackedPlayerId) or "Filtro: todos os jogadores"))
+		var_0_3.Text("/agt ID | /agt todos")
+		var_0_3.Text("/agt modocf | /agt logcf")
+		var_0_3.Text("Modo CF: " .. (cf.monitor.enabled and "ATIVADO" or "DESATIVADO"))
+        local cfStats = cf.monitor:stats()
+        var_0_3.Text(string.format("CF: %d jogadores monitorados | %d com colete", cfStats.tracked, cfStats.withArmor))
+		if privateRuntime then var_0_3.TextUnformatted(privateRuntime:menuStatus()) end
+		var_0_3.Text(watchedPlayerId ~= nil and ("Olhando: ID " .. watchedPlayerId) or "Olhando: nenhum jogador")
+		var_0_3.Separator()
+
+		if var_0_3.CollapsingHeader(u8("Meus disparos")) then
+			if var_0_3.Checkbox(u8("Ativar rastreamento"), MeBulletActive) then
+				var_0_5.Me.Active = MeBulletActive.v
+
+				addOneOffSound(0, 0, 0, 1057)
+				SaveToINI()
+			end
+
+			var_0_3.PushItemWidth(200)
+
+			if var_0_3.SliderInt(u8("Duração das linhas (s)"), MeBulletTime, 1, 40) then
+				var_0_5.Me.Time = MeBulletTime.v
+			end
+
+			if var_0_3.SliderInt(u8("Quantidade máxima de linhas"), MeBulletMaxLines, 1, 100) then
+				var_0_5.Me.MaxLines = MeBulletMaxLines.v
+				MeBulletSync = {
+					lastId = 0,
+					maxLines = var_0_5.Me.MaxLines
+				}
+
+				for iter_2_0 = 1, MeBulletSync.maxLines do
+					MeBulletSync[iter_2_0] = {
+						tType = 0,
+						time = 0,
+						color = -1,
+						enable = false,
+						o = {
+							x,
+							y,
+							z
+						},
+						t = {
+							x,
+							y,
+							z
+						}
+					}
+				end
+			end
+
+			if var_0_3.SliderInt(u8("Espessura das linhas"), MeBulletThickness, 1, 10) then
+				var_0_5.Me.Thickness = MeBulletThickness.v
+			end
+
+			var_0_3.Separator()
+
+			if var_0_3.Checkbox(u8("Mostrar marcador na ponta"), MeBulletPolygonActive) then
+				var_0_5.Me.PolygonActive = MeBulletPolygonActive.v
+
+				addOneOffSound(0, 0, 0, 1057)
+				SaveToINI()
+			end
+
+			if var_0_3.SliderInt(u8("Tamanho do marcador"), MeBulletPolygonSize, 1, 50) then
+				var_0_5.Me.PolygonSize = MeBulletPolygonSize.v
+			end
+
+			if var_0_3.SliderInt(u8("Número de lados do marcador"), MeBulletPolygonType, 3, 50) then
+				var_0_5.Me.PolygonType = MeBulletPolygonType.v
+			end
+
+			if var_0_3.SliderInt(u8("Rotação do marcador (graus)"), MeBulletPolygonTurn, 0, 360) then
+				var_0_5.Me.PolygonTurn = MeBulletPolygonTurn.v
+			end
+
+			var_0_3.Separator()
+
+			if var_0_3.Checkbox(u8("Usar a cor do jogador"), MeBulletColorClist) then
+				var_0_5.Me.ColorClist = MeBulletColorClist.v
+
+				addOneOffSound(0, 0, 0, 1057)
+				SaveToINI()
+			end
+
+			if var_0_3.SliderInt(u8("Opacidade da cor do jogador"), MeBulletTransparencyClist, 0, 255) then
+				var_0_5.Me.TransparencyClist = MeBulletTransparencyClist.v
+			end
+
+			if var_0_3.ColorEdit4(u8("Cor ao atingir jogador"), MeBulletColorPed) then
+				var_0_5.Me.ColorPed = var_0_3.ImColor(var_0_3.ImColor.FromFloat4(MeBulletColorPed.v[3], MeBulletColorPed.v[2], MeBulletColorPed.v[1], MeBulletColorPed.v[4]):GetVec4()):GetU32()
+			end
+
+			if var_0_3.ColorEdit4(u8("Cor ao atingir jogador AFK"), MeBulletColorPedAFK) then
+				var_0_5.Me.ColorPedAFK = var_0_3.ImColor(var_0_3.ImColor.FromFloat4(MeBulletColorPedAFK.v[3], MeBulletColorPedAFK.v[2], MeBulletColorPedAFK.v[1], MeBulletColorPedAFK.v[4]):GetVec4()):GetU32()
+			end
+
+			if var_0_3.ColorEdit4(u8("Cor ao atingir veículo"), MeBulletColorCar) then
+				var_0_5.Me.ColorCar = var_0_3.ImColor(var_0_3.ImColor.FromFloat4(MeBulletColorCar.v[3], MeBulletColorCar.v[2], MeBulletColorCar.v[1], MeBulletColorCar.v[4]):GetVec4()):GetU32()
+			end
+
+			if var_0_3.ColorEdit4(u8("Cor ao atingir objeto estático"), MeBulletColorObjectStatic) then
+				var_0_5.Me.ColorObjectStatic = var_0_3.ImColor(var_0_3.ImColor.FromFloat4(MeBulletColorObjectStatic.v[3], MeBulletColorObjectStatic.v[2], MeBulletColorObjectStatic.v[1], MeBulletColorObjectStatic.v[4]):GetVec4()):GetU32()
+			end
+
+			if var_0_3.ColorEdit4(u8("Cor ao atingir objeto dinâmico"), MeBulletColorObjectDinamic) then
+				var_0_5.Me.ColorObjectDinamic = var_0_3.ImColor(var_0_3.ImColor.FromFloat4(MeBulletColorObjectDinamic.v[3], MeBulletColorObjectDinamic.v[2], MeBulletColorObjectDinamic.v[1], MeBulletColorObjectDinamic.v[4]):GetVec4()):GetU32()
+			end
+
+			var_0_3.PopItemWidth()
+		end
+
+		if var_0_3.CollapsingHeader(u8("Disparos de outros jogadores")) then
+			if var_0_3.Checkbox(u8("Ativar rastreamento "), OtherBulletActive) then
+				var_0_5.Other.Active = OtherBulletActive.v
+
+				addOneOffSound(0, 0, 0, 1057)
+				SaveToINI()
+			end
+
+			var_0_3.PushItemWidth(200)
+
+			if var_0_3.SliderInt(u8("Duração das linhas (s) "), OtherBulletTime, 1, 40) then
+				var_0_5.Other.Time = OtherBulletTime.v
+			end
+
+			if var_0_3.SliderInt(u8("Quantidade máxima de linhas "), OtherBulletMaxLines, 1, 100) then
+				var_0_5.Other.MaxLines = OtherBulletMaxLines.v
+				BulletSync = {
+					lastId = 0,
+					maxLines = var_0_5.Other.MaxLines
+				}
+
+				for iter_2_1 = 1, BulletSync.maxLines do
+					BulletSync[iter_2_1] = {
+						tType = 0,
+						time = 0,
+						color = -1,
+						enable = false,
+						o = {
+							x,
+							y,
+							z
+						},
+						t = {
+							x,
+							y,
+							z
+						}
+					}
+				end
+			end
+
+			if var_0_3.SliderInt(u8("Espessura das linhas "), OtherBulletThickness, 1, 10) then
+				var_0_5.Other.Thickness = OtherBulletThickness.v
+			end
+
+			var_0_3.Separator()
+
+			if var_0_3.Checkbox(u8("Mostrar marcador na ponta "), OtherBulletPolygonActive) then
+				var_0_5.Other.PolygonActive = OtherBulletPolygonActive.v
+
+				addOneOffSound(0, 0, 0, 1057)
+				SaveToINI()
+			end
+
+			if var_0_3.SliderInt(u8("Tamanho do marcador "), OtherBulletPolygonSize, 1, 50) then
+				var_0_5.Other.PolygonSize = OtherBulletPolygonSize.v
+			end
+
+			if var_0_3.SliderInt(u8("Número de lados do marcador "), OtherBulletPolygonType, 3, 50) then
+				var_0_5.Other.PolygonType = OtherBulletPolygonType.v
+			end
+
+			if var_0_3.SliderInt(u8("Rotação do marcador (graus) "), OtherBulletPolygonTurn, 0, 360) then
+				var_0_5.Other.PolygonTurn = OtherBulletPolygonTurn.v
+			end
+
+			var_0_3.Separator()
+
+			if var_0_3.Checkbox(u8("Usar a cor do jogador "), OtherBulletColorClist) then
+				var_0_5.Other.ColorClist = OtherBulletColorClist.v
+
+				addOneOffSound(0, 0, 0, 1057)
+				SaveToINI()
+			end
+
+			if var_0_3.SliderInt(u8("Opacidade da cor do jogador "), OtherBulletTransparencyClist, 0, 255) then
+				var_0_5.Other.TransparencyClist = OtherBulletTransparencyClist.v
+			end
+
+			if var_0_3.ColorEdit4(u8("Cor ao atingir jogador "), OtherBulletColorPed) then
+				var_0_5.Other.ColorPed = var_0_3.ImColor(var_0_3.ImColor.FromFloat4(OtherBulletColorPed.v[3], OtherBulletColorPed.v[2], OtherBulletColorPed.v[1], OtherBulletColorPed.v[4]):GetVec4()):GetU32()
+			end
+
+			if var_0_3.ColorEdit4(u8("Cor ao atingir jogador AFK "), OtherBulletColorPedAFK) then
+				var_0_5.Other.ColorPedAFK = var_0_3.ImColor(var_0_3.ImColor.FromFloat4(OtherBulletColorPedAFK.v[3], OtherBulletColorPedAFK.v[2], OtherBulletColorPedAFK.v[1], OtherBulletColorPedAFK.v[4]):GetVec4()):GetU32()
+			end
+
+			if var_0_3.ColorEdit4(u8("Cor ao atingir veículo "), OtherBulletColorCar) then
+				var_0_5.Other.ColorCar = var_0_3.ImColor(var_0_3.ImColor.FromFloat4(OtherBulletColorCar.v[3], OtherBulletColorCar.v[2], OtherBulletColorCar.v[1], OtherBulletColorCar.v[4]):GetVec4()):GetU32()
+			end
+
+			if var_0_3.ColorEdit4(u8("Cor ao atingir objeto estático "), OtherBulletColorObjectStatic) then
+				var_0_5.Other.ColorObjectStatic = var_0_3.ImColor(var_0_3.ImColor.FromFloat4(OtherBulletColorObjectStatic.v[3], OtherBulletColorObjectStatic.v[2], OtherBulletColorObjectStatic.v[1], OtherBulletColorObjectStatic.v[4]):GetVec4()):GetU32()
+			end
+
+			if var_0_3.ColorEdit4(u8("Cor ao atingir objeto dinâmico "), OtherBulletColorObjectDinamic) then
+				var_0_5.Other.ColorObjectDinamic = var_0_3.ImColor(var_0_3.ImColor.FromFloat4(OtherBulletColorObjectDinamic.v[3], OtherBulletColorObjectDinamic.v[2], OtherBulletColorObjectDinamic.v[1], OtherBulletColorObjectDinamic.v[4]):GetVec4()):GetU32()
+			end
+
+			var_0_3.PopItemWidth()
+		end
+
+		var_0_3.Separator()
+
+		if var_0_3.Button(u8("Salvar configurações"), var_0_3.ImVec2(150, 20)) then
+			sampAddChatMessage(string.format("{8c8c8c}AdminGT: {FFFFFF}Configurações salvas."), 16777215)
+			addOneOffSound(0, 0, 0, 1057)
+			SaveToINI()
+		end
+
+		var_0_3.End()
+	end
+end
+
+
+function Register_CMD()
+	sampRegisterChatCommand("agt", function(args)
+		args = tostring(args or ""):match("^%s*(.-)%s*$")
+		if args == "" or args:lower() == "config" then
+			main_window_state.v = not main_window_state.v
+			return
+		end
+		if cf:command(args, modEnabled) then return end
+		if args:lower() == "forum" then forum:open();return end
+		if args:lower()=="cf" or args:lower()=="cf expandir" then
+			if not modEnabled then eventMessage("Ative o mod com DEL antes de abrir a agenda.");return end
+			if not modules.AgendaCF then setModuleEnabled("AgendaCF",true) end
+			agenda:open(args:lower()=="cf expandir");return
+		end
+		if args:lower()=="update" then
+			if not modules.ModUpdates then eventMessage("Ative Atualizacao automatica em /agt config.");return end
+			if updater.phase=="ready" then updater:install() else updater:check() end
+			eventMessage(updater:statusText());return
+		end
+		if not modEnabled then
+			sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Mod desativado. Use DEL para reativar.", -1)
+			return
+		end
+
+		if args:lower() == "gradecf" then
+			gradeCF:start()
+			return
+		elseif args:lower() == "gradecf cancelar" then
+			if not gradeCF:cancel("cancelado pelo administrador") then
+				sampAddChatMessage("{8c8c8c}AdminGT CF: {FFFFFF}Nenhuma sequencia em andamento.", -1)
+			end
+			return
+		end
+
+		if args:lower() == "videos" or args:lower():sub(1, 7) == "videos " then
+			local nick = args:sub(8):match("^%s*(.-)%s*$")
+			if nick == "" then nick = observedPlayer and observedPlayer.detailsLoaded and observedPlayer.nickname or nil end
+			if not nick then
+				sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Use /agt videos NICK ou entre no /olhar de um jogador.", -1)
+				return
+			end
+			local videos = obsBridge:videos(nick)
+			if #videos == 0 then sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Nenhum video local registrado para " .. nick .. ".", -1); return end
+			for index = 1, math.min(5, #videos) do
+				local video = videos[index]
+				sampAddChatMessage(string.format("{8c8c8c}Video %d: {FFFFFF}%s | NR: %s", index, u8:decode(video.path), video.nr_count), -1)
+				print("[AdminGT] Video: " .. video.path .. " | Indice: " .. video.index_path .. " | NR: " .. video.nr_count)
+			end
+			return
+		end
+
+		if args:lower() == "evento cancelar" then
+			if not modules.EventPrints then
+				eventMessage("Habilite Prints de eventos em /agt.")
+			elseif eventPrint.busy then
+				eventMessage("Aguarde o print em andamento terminar.")
+			elseif eventPrint.state then
+				eventMessage("Evento " .. eventName(eventPrint.state) .. " descartado. Nenhuma linha foi salva.")
+				eventPrint.state = nil
+				saveEventState()
+			else
+				eventMessage("Nenhum evento aberto.")
+			end
+			return
+		end
+
+		if args:lower() == "todos" then
+			trackedPlayerId = nil
+			clearTrackedBullets()
+			sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Filtro removido. Exibindo todos os jogadores habilitados no menu.", -1)
+			return
+		end
+
+		local playerId = args:match("^%d+$") and tonumber(args) or nil
+		if not playerId or playerId > 65534 then
+			sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Use /agt, /agt ID, /agt gradecf, /agt modocf, /agt logcf, /agt forum, /agt cf ou /agt update.", -1)
+			return
+		end
+
+		if not sampIsPlayerConnected(playerId) then
+			sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Esse jogador não está conectado. O filtro atual foi mantido.", -1)
+			return
+		end
+
+		trackedPlayerId = playerId
+		clearTrackedBullets()
+		sampAddChatMessage(string.format("{8c8c8c}AdminGT: {FFFFFF}Exibindo apenas os disparos do jogador ID %d. Use /agt todos para remover o filtro.", playerId), -1)
+	end)
+	if privateRuntime then privateRuntime:register() end
+end
+
+-- Valida os pontos recebidos sem consultar ponteiros de outros jogadores.
+local function finiteCoordinate(value)
+	return type(value) == "number" and value == value and value > -math.huge and value < math.huge
+end
+
+local function validBullet(data)
+	if data == nil then
+		return false
+	end
+
+	local targetType = tonumber(data.targetType)
+	if not targetType or targetType < 0 or targetType > 3 or targetType % 1 ~= 0 then
+		return false
+	end
+
+	local origin, target = data.origin, data.target
+	if origin == nil or target == nil then
+		return false
+	end
+
+	return finiteCoordinate(origin.x) and finiteCoordinate(origin.y) and finiteCoordinate(origin.z)
+		and finiteCoordinate(target.x) and finiteCoordinate(target.y) and finiteCoordinate(target.z)
+end
+
+local bulletErrors = {}
+local function safelyCaptureBullet(context, callback, ...)
+	local args = {...}
+	local ok, message = xpcall(function()
+		callback(unpack(args))
+	end, debug.traceback)
+
+	if not ok then
+		local now = os.time()
+		if not bulletErrors[context] or now - bulletErrors[context] >= 5 then
+			bulletErrors[context] = now
+			print("[AdminGT] Falha ao registrar " .. context .. ": " .. tostring(message))
+		end
+	end
+	-- Nao retorna false nem uma tabela: os pacotes do jogo seguem intactos.
+end
+
+local function captureOwnBullet(arg_6_0)
+	if trackedPlayerId ~= nil then
+		local found, playerId = sampGetPlayerIdByCharHandle(PLAYER_PED)
+		if not found or playerId ~= trackedPlayerId then
+			return
+		end
+	end
+
+	if var_0_5.Me.Active and MeBulletSync and validBullet(arg_6_0) then
+		MeBulletSync.lastId = MeBulletSync.lastId + 1
+
+		if MeBulletSync.lastId < 1 or MeBulletSync.lastId > MeBulletSync.maxLines then
+			MeBulletSync.lastId = 1
+		end
+
+		local var_6_0 = MeBulletSync.lastId
+
+		if var_0_5.Me.ColorClist then
+			local hasPlayerId, playerId = sampGetPlayerIdByCharHandle(PLAYER_PED)
+			local playerColor = hasPlayerId and sampGetPlayerColor(playerId) or -1
+			local var_6_1, var_6_2, var_6_3, var_6_4 = explode_argb(playerColor)
+
+			MeBulletSync[var_6_0].color = join_argb(var_6_1, var_6_2, var_6_3, var_0_5.Me.TransparencyClist)
+		else
+			if arg_6_0.targetType == 0 then
+				MeBulletSync[var_6_0].color = var_0_5.Me.ColorObjectStatic
+			end
+
+			if arg_6_0.targetType == 1 and sampIsPlayerConnected(arg_6_0.targetId) then
+				if sampIsPlayerPaused(arg_6_0.targetId) then
+					MeBulletSync[var_6_0].color = var_0_5.Me.ColorPedAFK
+				else
+					MeBulletSync[var_6_0].color = var_0_5.Me.ColorPed
+				end
+			end
+
+			if arg_6_0.targetType == 2 then
+				MeBulletSync[var_6_0].color = var_0_5.Me.ColorCar
+			end
+
+			if arg_6_0.targetType == 3 then
+				MeBulletSync[var_6_0].color = var_0_5.Me.ColorObjectDinamic
+			end
+		end
+
+		MeBulletSync[var_6_0].tType = arg_6_0.targetType
+		MeBulletSync[var_6_0].time = os.time() + var_0_5.Me.Time
+		MeBulletSync[var_6_0].o.x, MeBulletSync[var_6_0].o.y, MeBulletSync[var_6_0].o.z = arg_6_0.origin.x, arg_6_0.origin.y, arg_6_0.origin.z
+		MeBulletSync[var_6_0].t.x, MeBulletSync[var_6_0].t.y, MeBulletSync[var_6_0].t.z = arg_6_0.target.x, arg_6_0.target.y, arg_6_0.target.z
+		MeBulletSync[var_6_0].enable = true
+	end
+end
+
+local function captureOtherBullet(arg_7_0, arg_7_1)
+	if var_0_5.Other.Active and BulletSync and validBullet(arg_7_1) and type(arg_7_0) == "number" and sampIsPlayerConnected(arg_7_0) then
+		BulletSync.lastId = BulletSync.lastId + 1
+
+		if BulletSync.lastId < 1 or BulletSync.lastId > var_0_5.Other.MaxLines then
+			BulletSync.lastId = 1
+		end
+
+		local var_7_0 = BulletSync.lastId
+
+		if var_0_5.Other.ColorClist then
+			local var_7_1, var_7_2, var_7_3, var_7_4 = explode_argb(sampGetPlayerColor(arg_7_0))
+
+			BulletSync[var_7_0].color = join_argb(var_7_1, var_7_2, var_7_3, var_0_5.Other.TransparencyClist)
+		else
+			if arg_7_1.targetType == 0 then
+				BulletSync[var_7_0].color = var_0_5.Other.ColorObjectStatic
+			end
+
+			if arg_7_1.targetType == 1 then
+				BulletSync[var_7_0].color = var_0_5.Other.ColorPed
+			end
+
+			if arg_7_1.targetType == 1 and sampIsPlayerConnected(arg_7_1.targetId) then
+				if sampIsPlayerPaused(arg_7_1.targetId) then
+					BulletSync[var_7_0].color = var_0_5.Other.ColorPedAFK
+				else
+					BulletSync[var_7_0].color = var_0_5.Other.ColorPed
+				end
+			end
+
+			if arg_7_1.targetType == 2 then
+				BulletSync[var_7_0].color = var_0_5.Other.ColorCar
+			end
+
+			if arg_7_1.targetType == 3 then
+				BulletSync[var_7_0].color = var_0_5.Other.ColorObjectDinamic
+			end
+		end
+
+		BulletSync[var_7_0].maxLines = var_0_5.Other.MaxLines
+		BulletSync[var_7_0].tType = arg_7_1.targetType
+		BulletSync[var_7_0].time = os.time() + var_0_5.Other.Time
+		BulletSync[var_7_0].o.x, BulletSync[var_7_0].o.y, BulletSync[var_7_0].o.z = arg_7_1.origin.x, arg_7_1.origin.y, arg_7_1.origin.z
+		BulletSync[var_7_0].t.x, BulletSync[var_7_0].t.y, BulletSync[var_7_0].t.z = arg_7_1.target.x, arg_7_1.target.y, arg_7_1.target.z
+		BulletSync[var_7_0].enable = true
+	end
+end
+
+function var_0_2.onSendBulletSync(data)
+	if not modEnabled or not modules.Trajectories then return end
+	safelyCaptureBullet("seus disparos", captureOwnBullet, data)
+end
+
+-- Conta os tiros do jogador observado, independente dos filtros de desenho.
+local function recordShotStats(playerId, data)
+	if not shotStats or shotStats.id ~= playerId or not validBullet(data) then return end
+	shotStats.shots = shotStats.shots + 1
+	if data.targetType == 1 then
+		local dx, dy, dz = data.target.x - data.origin.x, data.target.y - data.origin.y, data.target.z - data.origin.z
+		shotStats.hits = shotStats.hits + 1
+		shotStats.hitDistance = shotStats.hitDistance + math.sqrt(dx * dx + dy * dy + dz * dz)
+		-- Copia as coordenadas; o teste de parede roda depois, no loop principal.
+		if modules.Wallshots and #pendingWallChecks < WALLSHOT_MAX_PENDING then
+			pendingWallChecks[#pendingWallChecks + 1] = {id = playerId,
+				origin = {x = data.origin.x, y = data.origin.y, z = data.origin.z},
+				target = {x = data.target.x, y = data.target.y, z = data.target.z}}
+		end
+	end
+end
+
+-- Apenas dados Lua e relogio Win32 nos novos eventos; nenhum opcode GTA.
+function var_0_2.onPlayerSync(playerId, data)
+	if modEnabled then cf.monitor:onSync(playerId, data) end
+	if modEnabled and modules.Sprint and spectatorConfirmed and watchedPlayerId == playerId then
+		sprintMonitor:onSync(playerId, data)
+	end
+	if modEnabled and modules.NoReload and weaponMonitorReady and spectatorConfirmed and watchedPlayerId == playerId then
+		weaponMonitor:onSync(playerId, data)
+	end
+end
+
+function var_0_2.onPlayerStreamIn(playerId)
+    cf.monitor:remove(playerId)
+end
+
+function var_0_2.onPlayerDeathNotification(killerId, killedId)
+    cf.monitor:remove(killedId)
+end
+
+function var_0_2.onSendGiveDamage(playerId, damage, weaponId)
+    if modEnabled then
+        cf.monitor:onHit(cf.localId, tonumber(playerId), tonumber(weaponId), tonumber(damage), "giveDamage")
+    end
+end
+
+function var_0_2.onAimSync(playerId, data)
+	if modEnabled and modules.NoReload and weaponMonitorReady and data then weaponMonitor:onAim(playerId, tonumber(data.weaponState)) end
+end
+
+function var_0_2.onSetPlayerSkillLevel(playerId, skill, level)
+	weaponMonitor:setSkill(playerId, skill, level)
+end
+
+function var_0_2.onPlayerStreamOut(playerId)
+	cf.monitor:remove(playerId)
+	weaponMonitor:interrupt(playerId, "jogador fora de alcance")
+	sprintMonitor:interrupt(playerId, "jogador fora de alcance")
+end
+
+function var_0_2.onPlayerDeath(playerId)
+	cf.monitor:remove(playerId)
+	weaponMonitor:interrupt(playerId, "jogador morreu")
+	sprintMonitor:interrupt(playerId, "jogador morreu")
+end
+
+function var_0_2.onVehicleSync(playerId, data)
+	cf.monitor:remove(playerId)
+	weaponMonitor:interrupt(playerId, "jogador no veiculo")
+	sprintMonitor:interrupt(playerId, "jogador no veiculo")
+end
+
+function var_0_2.onPassengerSync(playerId, data)
+	cf.monitor:remove(playerId)
+	weaponMonitor:interrupt(playerId, "jogador no veiculo")
+	sprintMonitor:interrupt(playerId, "jogador no veiculo")
+end
+
+local function recordWeaponShot(playerId, data)
+	if modules.NoReload and weaponMonitorReady and spectatorConfirmed and observedPlayer and observedPlayer.detailsLoaded and validBullet(data) then
+		weaponMonitor:onShot(playerId, tonumber(data.weaponId))
+	end
+end
+
+function var_0_2.onBulletSync(playerId, data)
+    if modEnabled and cf.monitor.enabled and validBullet(data) and tonumber(data.targetType) == 1 then
+        cf.monitor:onHit(playerId, tonumber(data.targetId), tonumber(data.weaponId), nil, "bullet")
+    end
+	if not modEnabled then return end
+	safelyCaptureBullet("sequencia de disparos", recordWeaponShot, playerId, data)
+	safelyCaptureBullet("estatistica de tiros", recordShotStats, playerId, data)
+	-- Descarta outros IDs antes da validacao, consulta de cor e criacao de registros.
+	if not modules.Trajectories or (trackedPlayerId ~= nil and playerId ~= trackedPlayerId) then
+		return
+	end
+	safelyCaptureBullet("disparos de outros jogadores", captureOtherBullet, playerId, data)
+end
+
+function explode_argb(arg_8_0)
+	local var_8_0 = bit.band(bit.rshift(arg_8_0, 24), 255)
+	local var_8_1 = bit.band(bit.rshift(arg_8_0, 16), 255)
+	local var_8_2 = bit.band(bit.rshift(arg_8_0, 8), 255)
+	local var_8_3 = bit.band(arg_8_0, 255)
+
+	return var_8_1, var_8_2, var_8_3, var_8_0
+end
+
+function join_argb(arg_9_0, arg_9_1, arg_9_2, arg_9_3)
+	local var_9_0 = arg_9_2
+	local var_9_1 = bit.bor(var_9_0, bit.lshift(arg_9_1, 8))
+	local var_9_2 = bit.bor(var_9_1, bit.lshift(arg_9_0, 16))
+
+	return (bit.bor(var_9_2, bit.lshift(arg_9_3, 24)))
+end
+
+function LoadingINI()
+	if not doesDirectoryExist("moonloader/config") then
+		createDirectory("moonloader/config")
+	end
+
+	if not doesDirectoryExist("moonloader/config/BulletTrack") then
+		createDirectory("moonloader/config/BulletTrack")
+	end
+
+	if not doesFileExist("moonloader/config/BulletTrack/Settings.ini") then
+		var_0_1.save(var_0_5, "BulletTrack/Settings.ini")
+	end
+
+	if doesFileExist("moonloader\\config\\BulletTrack\\Settings.ini") then
+		MeBulletActive = var_0_3.ImBool(var_0_5.Me.Active)
+		MeBulletTime = var_0_3.ImInt(var_0_5.Me.Time)
+		MeBulletMaxLines = var_0_3.ImInt(var_0_5.Me.MaxLines)
+		MeBulletThickness = var_0_3.ImInt(var_0_5.Me.Thickness)
+		MeBulletPolygonActive = var_0_3.ImBool(var_0_5.Me.PolygonActive)
+		MeBulletPolygonSize = var_0_3.ImInt(var_0_5.Me.PolygonSize)
+		MeBulletPolygonType = var_0_3.ImInt(var_0_5.Me.PolygonType)
+		MeBulletPolygonTurn = var_0_3.ImInt(var_0_5.Me.PolygonTurn)
+		MeBulletColorClist = var_0_3.ImBool(var_0_5.Me.ColorClist)
+		MeBulletTransparencyClist = var_0_3.ImInt(var_0_5.Me.TransparencyClist)
+		MeBulletColorPed = var_0_3.ImFloat4(var_0_3.ImColor(explode_argb(var_0_5.Me.ColorPed)):GetFloat4())
+		MeBulletColorPedAFK = var_0_3.ImFloat4(var_0_3.ImColor(explode_argb(var_0_5.Me.ColorPedAFK)):GetFloat4())
+		MeBulletColorCar = var_0_3.ImFloat4(var_0_3.ImColor(explode_argb(var_0_5.Me.ColorCar)):GetFloat4())
+		MeBulletColorObjectStatic = var_0_3.ImFloat4(var_0_3.ImColor(explode_argb(var_0_5.Me.ColorObjectStatic)):GetFloat4())
+		MeBulletColorObjectDinamic = var_0_3.ImFloat4(var_0_3.ImColor(explode_argb(var_0_5.Me.ColorObjectDinamic)):GetFloat4())
+		OtherBulletActive = var_0_3.ImBool(var_0_5.Other.Active)
+		OtherBulletTime = var_0_3.ImInt(var_0_5.Other.Time)
+		OtherBulletMaxLines = var_0_3.ImInt(var_0_5.Other.MaxLines)
+		OtherBulletThickness = var_0_3.ImInt(var_0_5.Other.Thickness)
+		OtherBulletPolygonActive = var_0_3.ImBool(var_0_5.Other.PolygonActive)
+		OtherBulletPolygonSize = var_0_3.ImInt(var_0_5.Other.PolygonSize)
+		OtherBulletPolygonType = var_0_3.ImInt(var_0_5.Other.PolygonType)
+		OtherBulletPolygonTurn = var_0_3.ImInt(var_0_5.Other.PolygonTurn)
+		OtherBulletColorClist = var_0_3.ImBool(var_0_5.Other.ColorClist)
+		OtherBulletTransparencyClist = var_0_3.ImInt(var_0_5.Other.TransparencyClist)
+		OtherBulletColorPed = var_0_3.ImFloat4(var_0_3.ImColor(explode_argb(var_0_5.Other.ColorPed)):GetFloat4())
+		OtherBulletColorPedAFK = var_0_3.ImFloat4(var_0_3.ImColor(explode_argb(var_0_5.Other.ColorPedAFK)):GetFloat4())
+		OtherBulletColorCar = var_0_3.ImFloat4(var_0_3.ImColor(explode_argb(var_0_5.Other.ColorCar)):GetFloat4())
+		OtherBulletColorObjectStatic = var_0_3.ImFloat4(var_0_3.ImColor(explode_argb(var_0_5.Other.ColorObjectStatic)):GetFloat4())
+		OtherBulletColorObjectDinamic = var_0_3.ImFloat4(var_0_3.ImColor(explode_argb(var_0_5.Other.ColorObjectDinamic)):GetFloat4())
+		MeBulletSync = {
+			lastId = 0,
+			maxLines = var_0_5.Me.MaxLines
+		}
+
+		for iter_10_0 = 1, MeBulletSync.maxLines do
+			MeBulletSync[iter_10_0] = {
+				tType = 0,
+				time = 0,
+				color = -1,
+				enable = false,
+				o = {
+					x,
+					y,
+					z
+				},
+				t = {
+					x,
+					y,
+					z
+				}
+			}
+		end
+
+		BulletSync = {
+			lastId = 0,
+			maxLines = var_0_5.Other.MaxLines
+		}
+
+		for iter_10_1 = 1, BulletSync.maxLines do
+			BulletSync[iter_10_1] = {
+				tType = 0,
+				time = 0,
+				color = -1,
+				enable = false,
+				o = {
+					x,
+					y,
+					z
+				},
+				t = {
+					x,
+					y,
+					z
+				}
+			}
+		end
+	end
+end
+
+function SaveToINI()
+	return var_0_1.save(var_0_5, "BulletTrack/Settings.ini")
+end
+
+function calcScreenCoors(x, y, z)
+	local projection = readBulletProjection()
+	local cx, cy, depth = cameraPoint({x = x, y = y, z = z}, projection)
+	if not finiteProjection(depth) or depth < BULLET_NEAR_PLANE then
+		return -1, -1, -1
+	end
+	local sx, sy = cx * projection.width / depth, cy * projection.height / depth
+	if not finiteProjection(sx) or not finiteProjection(sy) then
+		return -1, -1, -1
+	end
+	return sx, sy, depth
+end
+
+function onQuitGame()
+	cf:close("jogo encerrado")
+	gradeCF:cancel("jogo encerrado")
+	voice:close()
+	printShare:releaseTexture()
+	obsBridge:close("jogo encerrado")
+	thisScript():unload()
+end
+
+function onScriptTerminate(script, quitGame)
+	if script == thisScript() then
+		cf:close("script encerrado")
+		gradeCF:cancel("script encerrado")
+		voice:close()
+		printShare:releaseTexture()
+		obsBridge:close(quitGame and "jogo encerrado" or "script encerrado")
+	end
+end
+
+function apply_custom_style()
+	var_0_3.SwitchContext()
+
+	local var_14_0 = var_0_3.GetStyle()
+	local var_14_1 = var_14_0.Colors
+	local var_14_2 = var_0_3.Col
+	local var_14_3 = var_0_3.ImVec4
+
+	var_14_0.WindowRounding = 0
+	var_14_0.WindowPadding = var_0_3.ImVec2(12, 12)
+	var_14_0.WindowTitleAlign = var_0_3.ImVec2(0.5, 0.5)
+	var_14_0.ChildWindowRounding = 0
+	var_14_0.FrameRounding = 0
+	var_14_0.ItemSpacing = var_0_3.ImVec2(10, 8)
+	var_14_0.ScrollbarSize = 10
+	var_14_0.ScrollbarRounding = 3
+	var_14_0.GrabMinSize = 10
+	var_14_0.GrabRounding = 0
+	var_14_0.Alpha = 1
+	var_14_0.FramePadding = var_0_3.ImVec2(6, 5)
+	var_14_0.ItemInnerSpacing = var_0_3.ImVec2(6, 6)
+	var_14_0.TouchExtraPadding = var_0_3.ImVec2(0, 0)
+	var_14_0.IndentSpacing = 21
+	var_14_0.ColumnsMinSpacing = 6
+	var_14_0.ButtonTextAlign = var_0_3.ImVec2(0.5, 0.5)
+	var_14_0.DisplayWindowPadding = var_0_3.ImVec2(22, 22)
+	var_14_0.DisplaySafeAreaPadding = var_0_3.ImVec2(4, 4)
+	var_14_0.AntiAliasedLines = true
+	var_14_0.AntiAliasedShapes = true
+	var_14_0.CurveTessellationTol = 1.25
+	var_14_1[var_14_2.Text] = var_14_3(1, 1, 1, 1)
+	var_14_1[var_14_2.TextDisabled] = var_14_3(1, 1, 1, 0.2)
+	var_14_1[var_14_2.WindowBg] = var_14_3(0.1, 0.1, 0.1, 1)
+	var_14_1[var_14_2.ChildWindowBg] = var_14_3(0, 0, 0, 0)
+	var_14_1[var_14_2.PopupBg] = var_14_3(0.2, 0.2, 0.2, 1)
+	var_14_1[var_14_2.Border] = var_14_3(0.35, 0.35, 0.35, 1)
+	var_14_1[var_14_2.BorderShadow] = var_14_3(1, 1, 1, 0)
+	var_14_1[var_14_2.FrameBg] = var_14_3(0.21, 0.56, 0.53, 0.83)
+	var_14_1[var_14_2.FrameBgHovered] = var_14_3(0.21, 0.56, 0.53, 0.6)
+	var_14_1[var_14_2.FrameBgActive] = var_14_3(0.21, 0.56, 0.53, 0.4)
+	var_14_1[var_14_2.TitleBg] = var_14_3(0.21, 0.56, 0.53, 0.9)
+	var_14_1[var_14_2.TitleBgCollapsed] = var_14_3(0.21, 0.56, 0.53, 0.9)
+	var_14_1[var_14_2.TitleBgActive] = var_14_3(0.21, 0.56, 0.53, 0.9)
+	var_14_1[var_14_2.MenuBarBg] = var_14_3(0.39, 0.24, 0.55, 0.39)
+	var_14_1[var_14_2.ScrollbarBg] = var_14_3(0.43, 0.43, 0.43, 0.39)
+	var_14_1[var_14_2.ScrollbarGrab] = var_14_3(0.21, 0.56, 0.53, 0.83)
+	var_14_1[var_14_2.ScrollbarGrabHovered] = var_14_3(0.21, 0.56, 0.53, 0.6)
+	var_14_1[var_14_2.ScrollbarGrabActive] = var_14_3(0.21, 0.56, 0.53, 0.4)
+	var_14_1[var_14_2.ComboBg] = var_14_3(0.1, 0.1, 0.1, 1)
+	var_14_1[var_14_2.CheckMark] = var_14_3(1, 1, 1, 1)
+	var_14_1[var_14_2.SliderGrab] = var_14_3(1, 1, 1, 1)
+	var_14_1[var_14_2.SliderGrabActive] = var_14_3(1, 1, 1, 0.5)
+	var_14_1[var_14_2.Button] = var_14_3(0.21, 0.56, 0.53, 0.83)
+	var_14_1[var_14_2.ButtonHovered] = var_14_3(0.21, 0.56, 0.53, 0.6)
+	var_14_1[var_14_2.ButtonActive] = var_14_3(0.21, 0.56, 0.53, 0.4)
+	var_14_1[var_14_2.Header] = var_14_3(0.21, 0.56, 0.53, 0.83)
+	var_14_1[var_14_2.HeaderHovered] = var_14_3(0.21, 0.56, 0.53, 0.6)
+	var_14_1[var_14_2.HeaderActive] = var_14_3(0.21, 0.56, 0.53, 0.4)
+	var_14_1[var_14_2.ResizeGrip] = var_14_3(0.21, 0.56, 0.53, 0.83)
+	var_14_1[var_14_2.ResizeGripHovered] = var_14_3(0.21, 0.56, 0.53, 0.6)
+	var_14_1[var_14_2.ResizeGripActive] = var_14_3(0.21, 0.56, 0.53, 0.4)
+	var_14_1[var_14_2.CloseButton] = var_14_3(1, 1, 1, 0.5)
+	var_14_1[var_14_2.CloseButtonHovered] = var_14_3(1, 1, 1, 0.4)
+	var_14_1[var_14_2.CloseButtonActive] = var_14_3(1, 1, 1, 0.3)
+	var_14_1[var_14_2.PlotLines] = var_14_3(0.55, 0.55, 0.55, 0.86)
+	var_14_1[var_14_2.PlotLinesHovered] = var_14_3(0, 0, 0, 1)
+	var_14_1[var_14_2.PlotHistogram] = var_14_3(0.55, 0.55, 0.55, 0.55)
+	var_14_1[var_14_2.PlotHistogramHovered] = var_14_3(0.4, 0.23, 0.55, 1)
+	var_14_1[var_14_2.TextSelectedBg] = var_14_3(0, 0, 1, 0.35)
+	var_14_1[var_14_2.ModalWindowDarkening] = var_14_3(0.25, 0.04, 0.04, 0.35)
+end
+
+apply_custom_style()
