@@ -36,13 +36,17 @@ F11: toque para enviar um print; segure para gravar áudio e solte para enviar. 
 
 ## Atualização automática
 
-O módulo Atualização automática em `/agt config` verifica a release normal ao entrar no jogo e a cada seis horas. Uma nova versão é baixada em segundo plano e conferida por tamanho, SHA-256, versão, caminhos permitidos e compilação da sintaxe Lua. Os arquivos são substituídos **depois que o GTA fecha**, com backup e restauração em caso de falha. Em Program Files, o Windows pode solicitar permissão para o instalador. Se essa permissão for cancelada, ele não fica repetindo a solicitação; use `/agt update` para tentar novamente.
+Na **3.0.0**, o módulo Atualização automática em `/agt config` verifica a release normal ao entrar no jogo e a cada seis horas. O download usa a função nativa do MoonLoader: não inicia PowerShell, curl ou um executável de instalação para atualizar o mod. Uma barra compacta mostra consulta, percentual, versão e arquivo atual, sem precisar abrir o menu.
 
-A consulta informa no chat quando o mod já está atualizado, quando um download começa e quando ocorre uma falha. Durante o download, `/agt config` mostra o arquivo atual e o total. `/agt update` verifica imediatamente ou tenta iniciar novamente o instalador de uma atualização já preparada.
+Cada versão fica em `MoonLoader/AdminGT/versions/VERSAO/`. O inicializador fixo lê `MoonLoader/config/AdminGT/loader.ini`, com a versão ativa, anterior e a confirmação de inicialização. O INI só muda depois que todos os arquivos foram baixados e verificados. `/agt update` verifica imediatamente; quando uma nova versão estiver pronta, o mesmo comando solicita recarregar o mod. O recarregamento aguarda sair do `/olhar` e terminar eventos, gravações, envios e operações do fórum. A nova versão também será carregada na próxima abertura do GTA.
+
+O inicializador volta à versão anterior se a nova falhar na carga ou na inicialização. Uma tentativa interrompida antes da confirmação será revertida na próxima abertura. As versões preservadas não são removidas automaticamente. Isso não cobre travamentos nativos depois da confirmação de uma inicialização bem-sucedida.
+
+**Transição das versões 2.x:** `/agt update` ainda usa o instalador antigo com PowerShell uma última vez, ao fechar o GTA, para instalar a 3.0.0. Alternativamente, extraia o ZIP de atualização com o GTA fechado. Na primeira abertura, o inicializador prepara a primeira pasta e o INI; a partir daí, as próximas atualizações usam Lua. A barra nova só aparece depois dessa transição.
 
 O atualizador aceita somente arquivos Lua da versão normal publicados em releases de `grupoan/AGTMod`. Configurações, contas do fórum, cookies, chaves R2, logs e vídeos não entram na lista de arquivos atualizáveis. O SHA-256 verifica a integridade do download; a origem de confiança é este repositório. A variante é separada e não participa deste canal.
 
-Os dados pessoais e o cache ficam em `%LOCALAPPDATA%\AdminGT\Agenda`, `Forum` e `Updates`. O código funciona no LuaJIT x86 e usa o curl e o PowerShell do Windows; não exige servidor Node ou token GitHub nos computadores dos administradores.
+O código de versões, o INI do inicializador e os downloads 3.x ficam no MoonLoader. O cache da agenda e as sessões do fórum continuam em `%LOCALAPPDATA%\AdminGT\Agenda` e `Forum`. Configurações e credenciais existentes continuam compartilhadas. O código usa LuaJIT x86; os outros recursos de mídia e fórum continuam usando o curl já existente no Windows. Não exige servidor Node ou token GitHub nos computadores dos administradores.
 
 ## Publicar a agenda da próxima semana
 
@@ -52,7 +56,7 @@ Os dados pessoais e o cache ficam em `%LOCALAPPDATA%\AdminGT\Agenda`, `Forum` e 
 
 ## Publicar uma versão do mod
 
-Atualize a versão e o número em `mod/AdminGT.lua` e `mod/lib/BulletTrack/github_source.lua`, e escreva `docs/update-VERSAO.md`. Faça commit/push. Execute `python tools/build_release.py` para revisar o pacote ou `./tools/publish_release.ps1` para montar e publicar a release pelo GitHub CLI autenticado do mantenedor. A release contém um manifesto, arquivos individuais e ZIP para instalação manual. Não inclua a pasta pessoal de configuração no repositório.
+Atualize a versão e o número em `mod/AdminGT/core.lua` e `mod/lib/BulletTrack/github_source.lua`, e escreva `docs/update-VERSAO.md`. `mod/AdminGT.lua` é o modelo do inicializador; use o arquivo gerado na release para instalar, pois o montador incorpora o primeiro núcleo e seu manifesto. Execute `python tools/build_release.py` para montar e revisar os dois canais: `update-normal.json` (transição 2.x, 26 arquivos compatíveis) e `update-lua.json` (núcleo e bibliotecas versionadas, protocolo 1). O ZIP manual contém o inicializador gerado e as bibliotecas da primeira versão. Faça commit/push antes de publicar com o GitHub CLI ou `./tools/publish_release.ps1`. Não inclua a pasta pessoal de configuração no repositório.
 
 ## Validação
 
