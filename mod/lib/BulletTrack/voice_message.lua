@@ -10,8 +10,8 @@ local MAX_FILE = Device.maxBytes + 44
 local MAX_QUEUE = 5
 local MAX_AGE = 45
 local MARKER = '[AGT-A1]'
--- Sender playback is disabled in the published mod.
-local PLAY_OWN_MESSAGES = false
+-- Sender playback enabled again for audio delivery tests.
+local PLAY_OWN_MESSAGES = true
 
 local function littleEndian(value, width)
     local bytes = {}

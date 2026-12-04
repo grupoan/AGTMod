@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(60)
-script_version("2.5.9")
+script_version_number(61)
+script_version("2.5.10")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -1932,7 +1932,7 @@ local function drawModHud()
 		{keybinds:label("media"), "Toque: print | Segure: voz"}
 	}
 	if privateRuntime then table.insert(commands,2,privateRuntime:shortcut(keybinds)) end
-	local title, version = "AdminGT", "2.5.9 | ADMIN"
+	local title, version = "AdminGT", "2.5.10 | ADMIN"
 	local footer = "/agt config    /agt modotiro    /agt cf"
 
 	-- A largura acompanha o texto, limitada a uma faixa da tela.

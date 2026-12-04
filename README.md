@@ -32,7 +32,7 @@ Os horários seguem **Brasília (UTC−3)**. “Atual” significa horário prev
 
 ## Mensagens de voz
 
-F11: toque para enviar um print; segure para gravar áudio e solte para enviar. A versão 2.5.3 ativa a voz uma vez para todos os usuários que atualizarem, inclusive se o INI antigo estiver com `Voice=false`. Após essa ativação, é possível desativar em `/agt config`, e a escolha passa a ser preservada. Todos os destinatários precisam usar uma versão com mensagens de voz e estar com o módulo ativo. O próprio remetente não ouve o retorno do áudio enviado.
+F11: toque para enviar um print; segure para gravar áudio e solte para enviar. A versão 2.5.3 ativa a voz uma vez para todos os usuários que atualizarem, inclusive se o INI antigo estiver com `Voice=false`. Após essa ativação, é possível desativar em `/agt config`, e a escolha passa a ser preservada. Todos os destinatários precisam usar uma versão com mensagens de voz e estar com o módulo ativo. Na 2.5.10, o retorno do próprio áudio foi habilitado novamente para testes: depois do envio, o remetente baixa e confere o WAV pelo endereço público e ouve uma reprodução. A notificação do próprio print continua desativada.
 
 ## Atualização automática
 
