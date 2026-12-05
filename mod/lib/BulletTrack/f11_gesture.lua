@@ -121,6 +121,19 @@ function Bindings:label(id)
  if b==0 then return Bindings.keyName(a)end
  return Bindings.keyName(a)..' / '..Bindings.keyName(b)
 end
+-- Compact labels are presentation only; saved key codes and input stay intact.
+function Bindings:hudLabel(id)
+ local function short(code)
+  local name=Bindings.keyName(code)
+  local result=name:gsub('^Numpad ','Num'):gsub('^Delete$','Del'):gsub('^Insert$','Ins'):gsub('^Page Up$','PgUp'):gsub('^Page Down$','PgDn')
+  return result
+ end
+ local pair=self.pairs[id]or{0,0};local a,b=pair[1],pair[2]
+ if a==0 and b==0 then return 'Sem tecla'end
+ if a==0 then return short(b)end
+ if b==0 then return short(a)end
+ return short(a)..' / '..short(b)
+end
 function Bindings:resetInput()self.eventDown={};self.pulse={};self.actionDown={}end
 function Bindings:down(id,state)
  local pair=self.pairs[id]or{0,0}

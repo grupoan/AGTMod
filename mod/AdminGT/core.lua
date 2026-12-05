@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(62)
-script_version("3.0.0")
+script_version_number(63)
+script_version("3.0.1")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -1914,86 +1914,148 @@ local function drawModHud()
 	end
 	local vidaArmed = vidaConfirm and now >= vidaConfirm.at and now - vidaConfirm.at <= VIDA_CONFIRM_WINDOW
 	local commands = {
-		{keybinds:label("toggle"), "Liga / desliga o mod"},
-		{keybinds:label("tapa"), "/tapa ID"},
-		{keybinds:label("slaprt"), "/slaprt ID"},
-		{keybinds:label("notice"), "@ Lendo o RPT (adm)"},
-		{keybinds:label("antirt"), "/antirt ID"},
-		{keybinds:label("slap"), "/slap ID"},
-		{keybinds:label("testert"), "/testert ID"},
-		{keybinds:label("ad"), "Aviso /ad com o nick"},
-		{keybinds:label("countdown"), string.format("/ad %d ate 0 (a tecla cancela)", COUNTDOWN_START)},
-		{keybinds:label("vida"), vidaArmed and "APERTE A TECLA DE NOVO" or "/vida ID 0 (aperte 2x)", vidaArmed and warn or white},
-		{keybinds:label("olhar"), "/olhar ID"},
-		{keybinds:label("olharoff"), "/olhar off"},
-		{keybinds:label("report"), "RPT mais recente (segure 5 s: zera)"},
-		{keybinds:label("event"), "Print de evento (inicio / fim)"},
-		{keybinds:label("ip"), "/verip ID (IP ou MD5)"},
-		{keybinds:label("media"), "Toque: print | Segure: voz"}
+		{keybinds:hudLabel("toggle"), "Liga / desliga o mod"},
+		{keybinds:hudLabel("tapa"), "/tapa ID"},
+		{keybinds:hudLabel("slaprt"), "/slaprt ID"},
+		{keybinds:hudLabel("notice"), "@ Lendo o RPT (adm)"},
+		{keybinds:hudLabel("antirt"), "/antirt ID"},
+		{keybinds:hudLabel("slap"), "/slap ID"},
+		{keybinds:hudLabel("testert"), "/testert ID"},
+		{keybinds:hudLabel("ad"), "Aviso /ad com o nick"},
+		{keybinds:hudLabel("countdown"), string.format("/ad %d ate 0 (a tecla cancela)", COUNTDOWN_START)},
+		{keybinds:hudLabel("vida"), vidaArmed and "APERTE A TECLA DE NOVO" or "/vida ID 0 (aperte 2x)", vidaArmed and warn or white},
+		{keybinds:hudLabel("olhar"), "/olhar ID"},
+		{keybinds:hudLabel("olharoff"), "/olhar off"},
+		{keybinds:hudLabel("report"), "RPT mais recente (segure 5 s: zera)"},
+		{keybinds:hudLabel("event"), "Print de evento (inicio / fim)"},
+		{keybinds:hudLabel("ip"), "/verip ID (IP ou MD5)"},
+		{keybinds:hudLabel("media"), "Toque: print | Segure: voz"}
 	}
-	if privateRuntime then table.insert(commands,2,privateRuntime:shortcut(keybinds)) end
-	local title, version = "AdminGT", "3.0.0 | ADMIN"
+	if privateRuntime then table.insert(commands,2,privateRuntime:shortcut({label=function(_,id)return keybinds:hudLabel(id)end})) end
+	local title, version = "AdminGT", "3.0.1 | ADMIN"
 	local footer = "/agt config    /agt modotiro    /agt cf"
 
-	-- A largura acompanha o texto, limitada a uma faixa da tela.
-	local infoLabel, keyLabel, queueLabel = 0, 0, 0
-	for _, item in ipairs(info) do infoLabel = math.max(infoLabel, measure(item[1])) end
-	for _, item in ipairs(commands) do keyLabel = math.max(keyLabel, measure(item[1])) end
-	for _, item in ipairs(queue) do queueLabel = math.max(queueLabel, measure(item[1])) end
-	local content = math.max(measure(title) + columnGap + measure(version), measure(footer))
-	for _, item in ipairs(info) do content = math.max(content, infoLabel + columnGap + measure(cleanPlayerText(item[2]))) end
-	for _, item in ipairs(commands) do content = math.max(content, keyLabel + columnGap + measure(item[2])) end
-	local bar = 2
-	local width = math.floor(math.max(240 * HUD_SCALE, math.min(content + padding * 2 + bar, sw * 0.30 * HUD_SCALE)))
-
-	local height = padding * 2 + row * (2 + #info + #commands + 1) + sectionGap * 3
-	if #queue > 0 then height = height + row * (1 + #queue) + sectionGap end
-	local margin = math.max(8, math.floor(sw * 0.006))
-	local x = sw - width - margin
-	-- Fica entre o HUD do topo e a logo do servidor no canto inferior.
-	local y = math.floor(sh * 0.30)
-	local bottom = math.floor(sh * 0.80)
-	if y + height > bottom then y = math.max(12, bottom - height) end
-
-	renderDrawBox(x, y, width, height, 0xD0121924)
-	renderDrawBox(x, y, bar, height, accent)
-	local left, right = x + bar + padding, x + width - padding
-	local cursor = y + padding
-
+	-- Size the columns independently and reserve readable space for values.
 	local function fit(value, maxWidth)
-		if maxWidth <= 0 then return "" end
-		if measure(value) <= maxWidth then return value end
-		while #value > 0 and measure(value .. "...") > maxWidth do value = value:sub(1, -2) end
-		return value .. "..."
+		value=tostring(value or '')
+		if maxWidth<=0 then return '' end
+		if measure(value)<=maxWidth then return value end
+		if measure('...')>maxWidth then return '' end
+		while #value>0 and measure(value..'...')>maxWidth do value=value:sub(1,-2) end
+		return value..'...'
 	end
-	local function drawRow(label, value, color, labelWidth, labelColor)
-		renderFontDrawText(hudFont, label, left, cursor, labelColor or muted)
-		local valueX = left + labelWidth + columnGap
-		renderFontDrawText(hudFont, fit(cleanPlayerText(value), right - valueX), valueX, cursor, color or white)
-		cursor = cursor + row
+	local function wrap(value, maxWidth, limit)
+		value=cleanPlayerText(value)
+		local lines,current={},''
+		for word in value:gmatch('%S+')do
+			local joined=current==''and word or current..' '..word
+			if current~=''and measure(joined)>maxWidth then lines[#lines+1]=current;current='' end
+			while measure(word)>maxWidth and #word>1 do
+				local count=#word
+				while count>1 and measure(word:sub(1,count))>maxWidth do count=count-1 end
+				if current~=''then lines[#lines+1]=current;current='' end
+				lines[#lines+1]=word:sub(1,count);word=word:sub(count+1)
+			end
+			current=current==''and word or current..' '..word
+		end
+		if current~=''or #lines==0 then lines[#lines+1]=current end
+		if limit and #lines>limit then
+			local tail=table.concat(lines,' ',limit)
+			while #lines>limit do table.remove(lines)end
+			lines[limit]=fit(tail,maxWidth)
+		end
+		return lines
+	end
+	local infoLabel,keyLabel,queueLabel=0,0,0
+	for _,item in ipairs(info)do infoLabel=math.max(infoLabel,measure(item[1]))end
+	for _,item in ipairs(commands)do keyLabel=math.max(keyLabel,measure(item[1]))end
+	for _,item in ipairs(queue)do queueLabel=math.max(queueLabel,measure(item[1]))end
+	local bar=2
+	local content=math.max(measure(title)+columnGap+measure(version),measure(footer))
+	for _,item in ipairs(info)do content=math.max(content,infoLabel+columnGap+math.min(measure(cleanPlayerText(item[2])),measure('0000000000000000000000000000000000')))end
+	for _,item in ipairs(commands)do content=math.max(content,keyLabel+columnGap+measure(item[2]))end
+	local margin=math.max(8,math.floor(sw*0.006))
+	local maxWidth=math.min(sw-margin*2,math.max(280,math.min(520,sw*0.34)))
+	local width=math.floor(math.min(maxWidth,math.max(280,content+padding*2+bar)))
+	local inner=width-padding*2-bar
+	infoLabel=math.min(infoLabel,math.floor(inner*0.34))
+	keyLabel=math.min(keyLabel,math.floor(inner*0.40))
+	queueLabel=math.min(queueLabel,math.floor(inner*0.20))
+	local function plan(items,labelWidth,maxLines)
+		local planned,total={},0
+		for _,item in ipairs(items)do
+			local labels=wrap(item[1],labelWidth)
+			local values=wrap(item[2],inner-labelWidth-columnGap,maxLines)
+			local height=math.max(#labels,#values)*line+math.max(2,math.floor(line*0.20))
+			planned[#planned+1]={labels=labels,values=values,height=height,color=item[3]or white}
+			total=total+height
+		end
+		return planned,total
+	end
+	local infoRows,infoHeight=plan(info,infoLabel,2)
+	local commandRows,commandHeight=plan(commands,keyLabel)
+	local newest={};for index=1,math.min(6,#queue)do newest[index]=queue[index]end
+	local queueRows=plan(newest,queueLabel,2)
+	local bottom=math.floor(sh*0.90)
+	local maxHeight=bottom-12
+	local base=padding*2+row*2+sectionGap*3
+	local showCommands=base+infoHeight+row+commandHeight<=maxHeight
+	local height=base+infoHeight+(showCommands and(row+commandHeight)or 0)
+	local visibleQueue={}
+	if #queueRows>0 then
+		local used=row+sectionGap
+		for index=1,math.min(6,#queueRows)do
+			local nextRow=queueRows[index]
+			if height+used+nextRow.height+row>maxHeight then break end
+			visibleQueue[#visibleQueue+1]=nextRow;used=used+nextRow.height
+		end
+		if #visibleQueue>0 then height=height+used+(#visibleQueue<#queue and row or 0)end
+	end
+	-- Very large system text or full shooting mode may need a compact summary.
+	local omittedInfo=0
+	while height>maxHeight and #infoRows>1 do
+		local removed=table.remove(infoRows)
+		height=height-removed.height;omittedInfo=omittedInfo+1
+	end
+	local x=sw-width-margin
+	local y=math.max(12,math.min(math.floor(sh*0.30),bottom-height))
+	renderDrawBox(x,y,width,height,0xD0121924)
+	renderDrawBox(x,y,bar,height,accent)
+	local left,right=x+bar+padding,x+width-padding
+	local cursor=y+padding
+	local function drawRows(items,labelWidth,labelColor)
+		for _,item in ipairs(items)do
+			for index,text in ipairs(item.labels)do renderFontDrawText(hudFont,text,left,cursor+(index-1)*line,labelColor or muted)end
+			for index,text in ipairs(item.values)do renderFontDrawText(hudFont,text,left+labelWidth+columnGap,cursor+(index-1)*line,item.color)end
+			cursor=cursor+item.height
+		end
 	end
 	local function separator()
-		renderDrawBox(left, cursor + math.floor((sectionGap - (row - line)) / 2), right - left, 1, 0x30FFFFFF)
-		cursor = cursor + sectionGap
+		renderDrawBox(left,cursor+math.floor(sectionGap/2),right-left,1,0x30FFFFFF)
+		cursor=cursor+sectionGap
 	end
-
-	renderFontDrawText(hudFont, title, left, cursor, accent)
-	renderFontDrawText(hudFont, version, right - measure(version), cursor, muted)
-	cursor = cursor + row
+	renderFontDrawText(hudFont,title,left,cursor,accent)
+	renderFontDrawText(hudFont,version,right-measure(version),cursor,muted)
+	cursor=cursor+row;separator()
+	drawRows(infoRows,infoLabel)
 	separator()
-	for _, item in ipairs(info) do drawRow(item[1], item[2], item[3], infoLabel) end
-	separator()
-	if #queue > 0 then
-		renderFontDrawText(hudFont, fit(queueTitle, right - left), left, cursor, queueTitleColor)
-		cursor = cursor + row
-		for _, item in ipairs(queue) do drawRow(item[1], item[2], item[3], queueLabel, accent) end
+	if #visibleQueue>0 then
+		renderFontDrawText(hudFont,fit(queueTitle,inner),left,cursor,queueTitleColor)
+		cursor=cursor+row;drawRows(visibleQueue,queueLabel,accent)
+		if #visibleQueue<#queue then
+			renderFontDrawText(hudFont,fit('+'..(#queue-#visibleQueue)..' jogadores na fila | '..keybinds:hudLabel('report')..': proximo',inner),left,cursor,muted)
+			cursor=cursor+row
+		end
 		separator()
 	end
-	renderFontDrawText(hudFont, "ATALHOS", left, cursor, accent)
-	cursor = cursor + row
-	for _, item in ipairs(commands) do drawRow(item[1], item[2], item[3] or white, keyLabel, accent) end
+	if showCommands then
+		renderFontDrawText(hudFont,'ATALHOS',left,cursor,accent)
+		cursor=cursor+row;drawRows(commandRows,keyLabel,accent)
+	end
 	separator()
-	renderFontDrawText(hudFont, fit(footer, right - left), left, cursor, muted)
+	local help=not showCommands and'Atalhos completos: /agt config'or omittedInfo>0 and'Painel completo: /agt modotiro'or footer
+	renderFontDrawText(hudFont,fit(help,inner),left,cursor,muted)
+
 end
 
 function main()

@@ -26,7 +26,9 @@ lua.execute(rb'''
 package.path=root..'/?.lua;'..package.path
 local Loader=require 'lib.BulletTrack.update_installer'
 local Policy=require 'lib.BulletTrack.update_policy'
-local Source=require 'lib.BulletTrack.github_source'
+local sourceDefaults=require 'lib.BulletTrack.github_source'
+local Source=setmetatable({version='3.0.0',number=62},{__index=sourceDefaults})
+package.loaded['lib.BulletTrack.github_source']=Source
 local Update=require 'lib.BulletTrack.mod_update'
 checks=0;function check(v,m)checks=checks+1;assert(v,m)end
 local function clone(v)return jsonDecode(jsonEncode(v))end
