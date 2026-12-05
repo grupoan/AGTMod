@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(63)
-script_version("3.0.1")
+script_version_number(64)
+script_version("3.0.2")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -1932,7 +1932,7 @@ local function drawModHud()
 		{keybinds:hudLabel("media"), "Toque: print | Segure: voz"}
 	}
 	if privateRuntime then table.insert(commands,2,privateRuntime:shortcut({label=function(_,id)return keybinds:hudLabel(id)end})) end
-	local title, version = "AdminGT", "3.0.1 | ADMIN"
+	local title, version = "AdminGT", "3.0.2 | ADMIN"
 	local footer = "/agt config    /agt modotiro    /agt cf"
 
 	-- Size the columns independently and reserve readable space for values.
@@ -1973,7 +1973,7 @@ local function drawModHud()
 	local bar=2
 	local content=math.max(measure(title)+columnGap+measure(version),measure(footer))
 	for _,item in ipairs(info)do content=math.max(content,infoLabel+columnGap+math.min(measure(cleanPlayerText(item[2])),measure('0000000000000000000000000000000000')))end
-	for _,item in ipairs(commands)do content=math.max(content,keyLabel+columnGap+measure(item[2]))end
+
 	local margin=math.max(8,math.floor(sw*0.006))
 	local maxWidth=math.min(sw-margin*2,math.max(280,math.min(520,sw*0.34)))
 	local width=math.floor(math.min(maxWidth,math.max(280,content+padding*2+bar)))
@@ -1996,10 +1996,68 @@ local function drawModHud()
 	local commandRows,commandHeight=plan(commands,keyLabel)
 	local newest={};for index=1,math.min(6,#queue)do newest[index]=queue[index]end
 	local queueRows=plan(newest,queueLabel,2)
-	local bottom=math.floor(sh*0.90)
+	-- Two alternative keys per action; display abbreviations never change bindings.
+	local dock = {}
+	local function add(id, label, color)
+		local keys=keybinds:hudLabel(id):gsub('Num','N'):gsub(' / ','/')
+		dock[#dock+1]={keys,label,color or white}
+	end
+	add('tapa','Tapa');add('ad','Aviso')
+	add('slaprt','Slap RT');add('countdown','Contagem')
+	add('notice','Lendo RPT');add('vida',vidaArmed and 'CONFIRMAR' or 'Vida 0 (2x)',vidaArmed and warn or white)
+	add('antirt','Anti RT');add('olhar','Olhar ID')
+	add('slap','Slap');add('olharoff','Olhar off')
+	add('testert','Teste RT');add('report','Ultimo RPT')
+	add('event','Inicio/Fim');add('ip','Ver IP')
+	add('media','Print/Voz');add('toggle','Liga mod')
+	if privateRuntime then
+		local private=privateRuntime:shortcut({label=function(_,id)return keybinds:hudLabel(id):gsub('Num','N'):gsub(' / ','/')end})
+		if private then dock[#dock+1]={private[1],'AutoOlhar',white} end
+	end
+	local gap=math.max(6,math.floor(line*0.7))
+	local dockPadding=math.max(4,math.floor(line*0.4))
+	local dockRow=line+4
+	local limit=sw-margin*2
+	local rows,columns,widths,dockWidth=2
+	repeat
+		columns=math.ceil(#dock/rows);widths={};dockWidth=dockPadding*2
+		for col=1,columns do
+			local w=0
+			for r=1,rows do
+				local item=dock[(col-1)*rows+r]
+				if item then w=math.max(w,measure(item[1])+gap+measure(item[2])+gap) end
+			end
+			widths[col]=w;dockWidth=dockWidth+w
+		end
+		if dockWidth<=limit or columns==1 then break end
+		rows=rows+1
+	until rows>#dock
+	dockWidth=math.min(dockWidth,limit)
+	local dockHeight=rows*dockRow+dockPadding*2
+	local dx=math.floor((sw-dockWidth)/2)
+	local dy=sh-dockHeight-math.max(8,math.floor(sh*0.018))
+	renderDrawBox(dx,dy,dockWidth,dockHeight,0xD0121924)
+	renderDrawBox(dx,dy,2,dockHeight,accent)
+	local cx=dx+dockPadding
+	for col=1,columns do
+		for r=1,rows do
+			local item=dock[(col-1)*rows+r]
+			if item then
+				local cy=dy+dockPadding+(r-1)*dockRow
+				local keyWidth=measure(item[1])
+				renderDrawBox(cx-1,cy-1,keyWidth+4,line+2,0xB02C3949)
+				renderFontDrawText(hudFont,item[1],cx+1,cy,accent)
+				renderFontDrawText(hudFont,item[2],cx+keyWidth+gap,cy,item[3])
+			end
+		end
+		cx=cx+widths[col]
+		if col<columns then renderDrawBox(cx-math.floor(gap/2),dy+dockPadding,1,dockHeight-dockPadding*2,0x25FFFFFF) end
+	end
+
+	local bottom=math.min(math.floor(sh*0.90),dy-sectionGap)
 	local maxHeight=bottom-12
 	local base=padding*2+row*2+sectionGap*3
-	local showCommands=base+infoHeight+row+commandHeight<=maxHeight
+	local showCommands=false -- Shortcuts use their own compact bottom dock.
 	local height=base+infoHeight+(showCommands and(row+commandHeight)or 0)
 	local visibleQueue={}
 	if #queueRows>0 then
@@ -2053,8 +2111,10 @@ local function drawModHud()
 		cursor=cursor+row;drawRows(commandRows,keyLabel,accent)
 	end
 	separator()
-	local help=not showCommands and'Atalhos completos: /agt config'or omittedInfo>0 and'Painel completo: /agt modotiro'or footer
+	local help=omittedInfo>0 and'Painel completo: /agt modotiro'or footer
 	renderFontDrawText(hudFont,fit(help,inner),left,cursor,muted)
+
+
 
 end
 

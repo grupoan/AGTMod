@@ -1,0 +1,1 @@
+Atalhos em barra horizontal compacta no rodape, com as duas teclas configuradas por acao (ex.: 1/N1). A barra adapta a quantidade de linhas a resolucao. O painel lateral fica reservado aos dados e denuncias.
