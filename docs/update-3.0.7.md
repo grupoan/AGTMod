@@ -1,0 +1,1 @@
+O modo discreto agora mostra a versao do AdminGT. Quando o modulo opcional AutoOlhar esta instalado, tambem mostra ATIVO ou DESATIVADO, acompanhando seu estado real e a opcao do menu. Quem nao tem o modulo continua sem essa linha. A versao tambem aparece no cabecalho do cartao completo.

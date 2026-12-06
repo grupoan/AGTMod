@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(68)
-script_version("3.0.6")
+script_version_number(69)
+script_version("3.0.7")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -2277,8 +2277,13 @@ local function drawModHud()
 		local values=wrap(value,cardInner-labelWidth-columnGap,2)
 		push('pair',{fit(label,labelWidth),values,labelWidth,color or white},cardRow*#values,priority)
 	end
+	local displayVersion='v'..require('lib.BulletTrack.github_source').version
 	if discreet then
-		push('discreet',{},cardRow+3)
+		push('discreet',{displayVersion},cardRow+3)
+		if privateRuntime then
+			local active=modules.AutoOlhar and privateRuntime.armed
+			pair('AutoOlhar',active and 'ATIVO' or 'DESATIVADO',active and good or warn)
+		end
 	else
 	push('header',{},math.max(cardRow,titleHeight)+5)
 	rule()
@@ -2383,12 +2388,15 @@ local function drawModHud()
 	for _,step in ipairs(steps)do
 		local data=step.data
 		if step.kind=='discreet' then
-			local name='AdminGT';local mode=cf.monitor.enabled and 'CF ativo' or 'Sem RPTs'
+			local name='AdminGT '..data[1];local mode=cf.monitor.enabled and 'CF ativo' or 'Sem RPTs'
 			text(name,left,cursor,accent)
 			text(fit(mode,cardInner-measure(name)-columnGap),right-measure(fit(mode,cardInner-measure(name)-columnGap)),cursor,muted)
 		elseif step.kind=='header' then
 			rounded(left,cursor+math.floor(line/2)-2,5,5,2,accent)
-			titleText('AdminGT',left+12,cursor,cardInner-measure('ADMIN')-36,white)
+			local versionWidth=measure(displayVersion)
+			titleText('AdminGT',left+12,cursor,cardInner-measure('ADMIN')-versionWidth-48,white)
+			local brandWidth=type(renderGetFontDrawTextLength)=='function' and renderGetFontDrawTextLength(hudTitleFont,'AdminGT')or measure('AdminGT')*(size+2)/size
+			text(displayVersion,left+18+brandWidth,cursor+1,muted)
 			local label='ADMIN';local w=measure(label)+12
 			rounded(right-w,cursor-2,w,line+5,5,0xFF284451)
 			text(label,right-w+6,cursor,accent)
