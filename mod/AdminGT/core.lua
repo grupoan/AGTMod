@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(64)
-script_version("3.0.2")
+script_version_number(65)
+script_version("3.0.3")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -1889,6 +1889,13 @@ local function drawModHud()
 			or (eventPrint.busy and "fazendo print..." or (#eventPrint.jobs > 0 and ("enviando " .. #eventPrint.jobs .. " print(s)") or "--")),
 			(eventPrint.state or eventPrint.busy or #eventPrint.jobs > 0) and warn or muted}
 	}
+	-- OBS rows follow the live bridge heartbeat, without keeping empty slots.
+	if not modules.Obs or not obsView.connected then
+		for index=#info,1,-1 do
+			local label=info[index][1]
+			if label=="OBS" or label=="Video" or label=="Video ant." then table.remove(info,index) end
+		end
+	end
 	table.insert(info,2,{"Filtro RPT",rptFilter.mode=='cf' and "CF (sem vermelhos)" or "TODOS"})
 	if not shootingMode then
 		for index=#info,1,-1 do if shootingRows[info[index][1]] then table.remove(info,index) end end
@@ -1932,7 +1939,7 @@ local function drawModHud()
 		{keybinds:hudLabel("media"), "Toque: print | Segure: voz"}
 	}
 	if privateRuntime then table.insert(commands,2,privateRuntime:shortcut({label=function(_,id)return keybinds:hudLabel(id)end})) end
-	local title, version = "AdminGT", "3.0.2 | ADMIN"
+	local title, version = "AdminGT", "3.0.3 | ADMIN"
 	local footer = "/agt config    /agt modotiro    /agt cf"
 
 	-- Size the columns independently and reserve readable space for values.
