@@ -5,14 +5,14 @@ local callback=assert(source:match('(function var_0_2.onPlayerSync.-)\nfunction 
 local ticks=1000
 local env=setmetatable({
  var_0_2={},modEnabled=true,spectatorConfirmed=true,watchedPlayerId=26,
- observedPlayer={id=26},modules={},
+ observedPlayer={id=26},modules={},weaponMonitor={interrupt=function()end},sprintMonitor={interrupt=function()end},
  cf={monitor={onSync=function()end,remove=function()end}},
  require=function(name)
   assert(name=='lib.BulletTrack.obs_codec')
   return {tick=function()return ticks end}
  end,
 },{__index=_G})
-local resets=assert(source:match('(function var_0_2.onPlayerStreamIn.-)\nfunction var_0_2.onSendGiveDamage'))
+local resets=assert(source:match('(function var_0_2.onPlayerStreamIn.-)\nlocal function recordWeaponShot'))
 local chunk=assert(loadstring(callback..resets));setfenv(chunk,env);chunk()
 local function sync(id,health,armor)env.var_0_2.onPlayerSync(id,{health=health,armor=armor})end
 sync(26,100,75)

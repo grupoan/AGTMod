@@ -152,6 +152,7 @@ function Panel:process(center)
         details=details .. string.format(' | ping=%s | idade_sync=%dms',
             clean(pingOk and ping or '?'),alert.syncAge or 0)
         self:write(kind,summary .. ' | ' .. details)
+        if self.onAlert then pcall(self.onAlert,nick,kind,summary)end
         self.chat(summary .. ' Evidencias em /agt logcf.')
     end
     self:flush()

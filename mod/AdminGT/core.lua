@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(66)
-script_version("3.0.4")
+script_version_number(67)
+script_version("3.0.5")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -89,6 +89,7 @@ local var_0_5 = var_0_1.load({
 	Modules = defaultModules,
 	VoiceSettings = {ActivationRevision = 0},
 	Keybinds = {},
+	HudSettings = {Scale=100,X=100,Y=20,Discreet=true},
 	ReportFilter = {Mode = "todos"},
 	Me = {
 		ColorPedAFK = 1828657947,
@@ -297,6 +298,7 @@ local countdown = nil
 local lastProfileRefresh = nil
 local hudFont, hudTitleFont = nil, nil
 local hudFontSize = nil
+local hudUI
 local sendingObservationCommand = false
 local pendingTargets = {}
 local lastObservationCommand = nil
@@ -440,6 +442,7 @@ end
 
 -- Registra punicoes no mesmo log das observacoes, junto com os tiros vistos ate ali.
 local function saveAction(action, profile)
+	if hudUI then hudUI.record(profile.nickname,action:find('suspeita',1,true) and 'Deteccao' or action=='parede' and 'Deteccao' or 'Acao',action)end
 	local kind = action:find("^suspeita no%-reload:") and "suspeita no-reload" or (action:find("^suspeita stamina:") and "suspeita de stamina" or (action == "parede" and "suspeita de parede" or "acao administrativa"))
 	if modules.Obs then obsBridge:mark(kind, cleanPlayerText(action)) end
 	local recordedAt = os.date("%d/%m/%Y %H:%M:%S")
@@ -977,6 +980,7 @@ local function setModEnabled(enabled)
 	lastObservationCommand = nil
 	countdown = nil
 	main_window_state.v = false
+	hudUI.cancelEdit()
 	clearTrackedBullets()
 	local status = enabled and "Mod ativado." or "Mod desativado. "..keybinds:label("toggle").." para reativar."
 	sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}" .. status, -1)
@@ -1135,6 +1139,7 @@ function var_0_2.onServerMessage(color, text)
 	if targetId == nil then return end
 
 	info.rptColor=rptFilter.color(color)
+	hudUI.record(info.nickname,'RPT',info.reason..' / por '..info.reporter,info.rptColor)
 	-- A new eligible report may reread the current confirmed target for everyone.
 	-- This is independent of the optional extension that selects another target.
 	if targetId == watchedPlayerId then
@@ -1199,6 +1204,7 @@ function var_0_2.onConnectionLost()
 	weaponMonitor:clearConnection()
 	pendingConnectionNotice = "Conexao perdida (evento recebido do SA-MP)."
 	reportQueue = {}
+	hudUI.history={};hudUI.order={};hudUI.expanded=false;hudUI.cancelEdit()
 	clearObservedPlayer("conexao encerrada")
 end
 
@@ -1209,6 +1215,7 @@ function var_0_2.onConnectionClosed()
 	weaponMonitor:clearConnection()
 	pendingConnectionNotice = "Conexao encerrada (evento recebido do SA-MP)."
 	reportQueue = {}
+	hudUI.history={};hudUI.order={};hudUI.expanded=false;hudUI.cancelEdit()
 	clearObservedPlayer("conexao encerrada")
 end
 
@@ -1219,6 +1226,7 @@ function var_0_2.onConnectionRejected(reason)
 	weaponMonitor:clearConnection()
 	pendingConnectionNotice = "Conexao rejeitada pelo servidor; motivo=" .. tostring(reason)
 	reportQueue = {}
+	hudUI.history={};hudUI.order={};hudUI.expanded=false;hudUI.cancelEdit()
 	clearObservedPlayer("conexao encerrada")
 end
 
@@ -1228,6 +1236,148 @@ local EVENT_KINDS = {"CF", "X5", "CAMP"}
 local EVENT_DIALOG_ID = 23817
 local EVENT_AD_DELAY = 1500
 local eventPrint = {state = nil, pending = {}, busy = false, hideHud = false, jobs = {}, lastPoll = nil, dirty = false}
+
+-- Local presentation settings and a bounded session history. No disk IO in callbacks.
+hudUI={editor=var_0_3.ImBool(false),expanded=false,history={},order={},serial=0,status=''}
+function hudUI.number(value,fallback,low,high)
+	value=tonumber(value)
+	if not value or value~=value or math.abs(value)==math.huge then return fallback end
+	return math.max(low,math.min(high,math.floor(value+0.5)))
+end
+var_0_5.HudSettings=type(var_0_5.HudSettings)=='table' and var_0_5.HudSettings or {}
+hudUI.settings=var_0_5.HudSettings
+hudUI.settings.Scale=hudUI.number(hudUI.settings.Scale,100,70,150)
+hudUI.settings.X=hudUI.number(hudUI.settings.X,100,0,100)
+hudUI.settings.Y=hudUI.number(hudUI.settings.Y,20,0,100)
+if type(hudUI.settings.Discreet)~='boolean' then hudUI.settings.Discreet=true end
+function hudUI.save(changes)
+	local previous={}
+	for key,value in pairs(changes)do previous[key]=hudUI.settings[key];hudUI.settings[key]=value end
+	local ok,saved=pcall(SaveToINI)
+	if not ok or saved==false then
+		for key,value in pairs(previous)do hudUI.settings[key]=value end
+		hudUI.status='Falha ao salvar o painel. A configuracao anterior foi preservada.'
+		return false
+	end
+	hudUI.status='Configuracao do painel salva.'
+	return true
+end
+function hudUI.record(nickname,kind,detail,color)
+	nickname=cleanPlayerText(nickname):sub(1,64)
+	if nickname=='' then return end
+	local key=nickname:lower()
+	local rows=hudUI.history[key]
+	if not rows then
+		rows={};hudUI.history[key]=rows;hudUI.order[#hudUI.order+1]=key
+		if #hudUI.order>100 then hudUI.history[table.remove(hudUI.order,1)]=nil end
+	end
+	hudUI.serial=hudUI.serial+1
+	rows[#rows+1]={at=os.date('%H:%M:%S'),kind=kind,detail=cleanPlayerText(detail):sub(1,240),color=color,serial=hudUI.serial}
+	if #rows>20 then table.remove(rows,1)end
+end
+function hudUI.recent(nickname)
+	local visible={}
+	for _,entry in ipairs(hudUI.history[cleanPlayerText(nickname):lower()]or{})do
+		if entry.kind~='RPT' or rptFilter.mode~='cf' or not rptFilter.isRed(entry.color)then visible[#visible+1]=entry end
+	end
+	return visible
+end
+cf.onAlert=function(nickname,kind,summary)hudUI.record(nickname,'CF '..kind,summary)end
+function hudUI.startEdit()
+	if hudUI.editor.v then return end
+	hudUI.before={X=hudUI.settings.X,Y=hudUI.settings.Y}
+	hudUI.editor.v=true;hudUI.drag=nil;main_window_state.v=false
+	keybinds:resetInput();F11:reset()
+end
+function hudUI.cancelEdit()
+	if hudUI.before then hudUI.settings.X=hudUI.before.X;hudUI.settings.Y=hudUI.before.Y end
+	hudUI.editor.v=false;hudUI.drag=nil;hudUI.before=nil
+end
+function hudUI.finishEdit()
+	local changes={X=hudUI.settings.X,Y=hudUI.settings.Y}
+	if hudUI.before then hudUI.settings.X=hudUI.before.X;hudUI.settings.Y=hudUI.before.Y end
+	if hudUI.save(changes)then hudUI.editor.v=false;hudUI.drag=nil;hudUI.before=nil;main_window_state.v=true end
+end
+function hudUI.anchor(sw,sh,width,height,bottom,margin)
+	local x=margin+math.max(0,sw-width-margin*2)*hudUI.settings.X/100
+	local y=12+math.max(0,bottom-height-12)*hudUI.settings.Y/100
+	return math.floor(x),math.floor(y)
+end
+function hudUI.wrapped(text)
+	var_0_3.PushTextWrapPos(0);var_0_3.TextUnformatted(u8(text));var_0_3.PopTextWrapPos()
+end
+function hudUI.drawEditor()
+	if not hudUI.editor.v then return end
+	if not modEnabled or not modules.Hud then hudUI.cancelEdit();return end
+	local ui=var_0_3
+	local sw,sh=getScreenResolution()
+	local bounds=hudUI.bounds
+	if bounds and not eventPrint.hideHud and not printShare.capturing then
+		local mouse=ui.GetMousePos()
+		if ui.IsMouseClicked(0)and mouse.x>=bounds.x and mouse.x<=bounds.x+bounds.w
+			and mouse.y>=bounds.y and mouse.y<=bounds.y+math.min(bounds.h,40)then
+			hudUI.drag={x=mouse.x-bounds.x,y=mouse.y-bounds.y}
+		end
+		if hudUI.drag then
+			if ui.IsMouseDown(0)then
+				local horizontal=math.max(0,sw-bounds.w-bounds.margin*2)
+				local vertical=math.max(0,bounds.bottom-bounds.h-12)
+				hudUI.settings.X=horizontal>0 and hudUI.number((mouse.x-hudUI.drag.x-bounds.margin)*100/horizontal,100,0,100)or 0
+				hudUI.settings.Y=vertical>0 and hudUI.number((mouse.y-hudUI.drag.y-12)*100/vertical,20,0,100)or 0
+			else hudUI.drag=nil end
+		end
+	end
+	ui.SetNextWindowPos(ui.ImVec2(12,12),ui.Cond.FirstUseEver)
+	ui.SetNextWindowSize(ui.ImVec2(math.min(370,sw-24),155),ui.Cond.Always)
+	local visible=ui.Begin('Posicionar painel | AdminGT',hudUI.editor,ui.WindowFlags.NoResize+ui.WindowFlags.NoCollapse)
+	if visible then
+		ui.TextUnformatted('Arraste o cabecalho do cartao para mover.')
+		ui.TextUnformatted('O painel sera mantido dentro da tela.')
+		if ui.Button('Salvar posicao')then hudUI.finishEdit()end
+		ui.SameLine()
+		if ui.Button('Cancelar')then hudUI.cancelEdit();main_window_state.v=true end
+		if hudUI.status~='' then hudUI.wrapped(hudUI.status)end
+	end
+	ui.End()
+	if not hudUI.editor.v and hudUI.before then hudUI.cancelEdit();main_window_state.v=true end
+end
+function hudUI.isDiscreet(player,reports,countdown,event,recording)
+	return hudUI.settings.Discreet and not player and reports==0 and not hudUI.editor.v and not main_window_state.v
+		and not countdown and not event.state and not event.busy and #event.jobs==0 and not recording
+end
+function hudUI.drawSettings()
+	local ui=var_0_3
+	if not ui.CollapsingHeader('Painel: posicao, escala e historico')then return end
+	local scale=ui.ImInt(hudUI.settings.Scale)
+	if ui.SliderInt('Escala do painel (%)',scale,70,150)then hudUI.save({Scale=scale.v})end
+	local x,y=ui.ImInt(hudUI.settings.X),ui.ImInt(hudUI.settings.Y)
+	if ui.SliderInt('Posicao horizontal (%)',x,0,100)then hudUI.save({X=x.v})end
+	if ui.SliderInt('Posicao vertical (%)',y,0,100)then hudUI.save({Y=y.v})end
+	if ui.Button('Arrastar painel com o mouse')then
+		if modules.Hud and modEnabled then hudUI.startEdit()else hudUI.status='Ative o mod e o modulo Painel para reposicionar.'end
+	end
+	ui.SameLine()
+	if ui.Button('Restaurar painel')then hudUI.save({Scale=100,X=100,Y=20,Discreet=true})end
+	local discreet=ui.ImBool(hudUI.settings.Discreet)
+	if ui.Checkbox('Modo discreto sem alvo e sem denuncias',discreet)then hudUI.save({Discreet=discreet.v})end
+	local expanded=ui.ImBool(hudUI.expanded)
+	if ui.Checkbox('Expandir historico do alvo no painel',expanded)then hudUI.expanded=expanded.v end
+	ui.TextDisabled('/agt historico alterna o historico no cartao.')
+	ui.TextDisabled('Ultimas 20 ocorrencias por nick, nesta sessao.')
+	if observedPlayer then
+		local rows=hudUI.recent(observedPlayer.nickname)
+		hudUI.wrapped('Historico: '..observedPlayer.nickname)
+		ui.BeginChild('historico_alvo_admingt',ui.ImVec2(0,130),true)
+		for index=#rows,1,-1 do
+			local entry=rows[index]
+			hudUI.wrapped(entry.at..' ['..entry.kind..'] '..entry.detail)
+		end
+		if #rows==0 then ui.TextUnformatted('Nenhuma ocorrencia recebida nesta sessao.')end
+		ui.EndChild()
+	end
+	if hudUI.status~=''then hudUI.wrapped(hudUI.status)end
+end
+
 
 local function eventMessage(text, color)
 	sampAddChatMessage("{8c8c8c}AdminGT Evento: {" .. (color or "FFFFFF") .. "}" .. text, -1)
@@ -1637,7 +1787,7 @@ local function processAdminKeys()
 	local numpadEnter=pressed[0x100D]
 	ipLookup.numpadEnter=false
 
-	if main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or interfaceInputActive(sampIsChatInputActive)
+	if hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or interfaceInputActive(sampIsChatInputActive)
 		or interfaceInputActive(sampIsDialogActive)
 		or interfaceInputActive(isSampfuncsConsoleActive)
 		or interfaceInputActive(isPauseMenuActive) then
@@ -1817,7 +1967,7 @@ local function drawModHud()
 	-- Fora do print de evento.
 	if eventPrint.hideHud or printShare.capturing then return end
 	local sw, sh = getScreenResolution()
-	local size = math.max(7, math.min(10, math.floor(sh / 110 + 0.5)))
+	local size = math.max(5,math.floor(math.max(7, math.min(10, math.floor(sh / 110 + 0.5)))*hudUI.settings.Scale/100+0.5))
 	if not hudFont or hudFontSize ~= size then
 		if type(renderReleaseFont) == "function" then
 			if hudFont then renderReleaseFont(hudFont) end
@@ -1826,10 +1976,22 @@ local function drawModHud()
 		hudFont = renderCreateFont("Tahoma", size, 0)
 		hudTitleFont = renderCreateFont("Tahoma", size+2, 1)
 		hudFontSize = size
+		hudUI.fontActual=size
 	end
 	-- O tamanho pedido a renderCreateFont nao e a altura final dos caracteres.
 	local fontHeight = type(renderGetFontDrawHeight) == "function" and renderGetFontDrawHeight(hudFont) or math.ceil(size * 1.4)
 	if type(fontHeight) ~= "number" or fontHeight <= 0 then fontHeight = math.ceil(size * 1.4) end
+	-- Keep readable bounds when large system fonts and user scaling combine.
+	local maxFontHeight=math.max(16,math.floor(sh/28))
+	local actual=hudUI.fontActual or size
+	while fontHeight>maxFontHeight and actual>5 do
+		local reduced=math.max(5,math.min(actual-1,math.floor(actual*maxFontHeight/fontHeight)))
+		if type(renderReleaseFont)=='function' then renderReleaseFont(hudFont);renderReleaseFont(hudTitleFont)end
+		hudFont=renderCreateFont('Tahoma',reduced,0);hudTitleFont=renderCreateFont('Tahoma',reduced+2,1)
+		actual=reduced;hudUI.fontActual=reduced
+		fontHeight=type(renderGetFontDrawHeight)=='function' and renderGetFontDrawHeight(hudFont) or math.ceil(actual*1.4)
+	end
+	size=actual
 	local measure = type(renderGetFontDrawTextLength) == "function"
 		and function(value) return renderGetFontDrawTextLength(hudFont, value) end
 		or function(value) return #value * size * 0.6 end
@@ -2033,6 +2195,9 @@ local function drawModHud()
 		renderFontDrawText(hudTitleFont,value,tx,ty,color or white)
 	end
 	local steps,total={},inset
+	local bottom=math.min(math.floor(sh*0.90),dy-sectionGap)
+	local maxHeight=bottom-12
+	local discreet=hudUI.isDiscreet(player,#queue,countdown,eventPrint,obsView.active)
 	local function push(kind,data,height,priority)
 		steps[#steps+1]={kind=kind,data=data,height=height,priority=priority or 0};total=total+height
 	end
@@ -2045,6 +2210,9 @@ local function drawModHud()
 		local values=wrap(value,cardInner-labelWidth-columnGap,2)
 		push('pair',{fit(label,labelWidth),values,labelWidth,color or white},cardRow*#values,priority)
 	end
+	if discreet then
+		push('discreet',{},cardRow+3)
+	else
 	push('header',{},math.max(cardRow,titleHeight)+5)
 	rule()
 	copy(watching and 'EM OBSERVACAO' or player and 'AGUARDANDO CONFIRMACAO' or 'SEM OBSERVACAO',muted)
@@ -2076,16 +2244,25 @@ local function drawModHud()
 	if eventPrint.state or eventPrint.busy or #eventPrint.jobs>0 then
 		for _,item in ipairs(info)do if item[1]=='Evento' then pair(item[1],item[2],warn)end end
 	end
+	if watching then
+		local recent=hudUI.recent(player.nickname)
+		rule()
+		copy('HISTORICO RECENTE '..(hudUI.expanded and '[-] ' or '[+] ')..#recent,accent,2)
+		if hudUI.expanded then
+			if #recent==0 then copy('Sem ocorrencias nesta sessao.',muted,3)end
+			for index=#recent,math.max(1,#recent-5),-1 do
+				local entry=recent[index]
+				copy(entry.at..' ['..entry.kind..'] '..entry.detail,entry.kind=='RPT' and muted or warn,3+(#recent-index)*0.01)
+			end
+		else copy('/agt historico para expandir',muted,3)end
+	end
 	if modules.Obs and obsView.connected then
 		rule();pair('OBS',obsView.label,obsView.active and good or muted)
 		if obsView.file and obsView.file~='--' then copy(u8:decode(obsView.file),muted,3)end
 		if obsView.previousLabel and obsView.previousLabel~='--' then pair('Video ant.',u8:decode(obsView.previousLabel),muted,3)end
 	end
 	-- Shooting details remain opt-in; reserve room for the footer and queue summary.
-	local bottom=math.min(math.floor(sh*0.90),dy-sectionGap)
-	local top=math.floor(sh*0.20)
 	local reserve=cardRow*3+inset*2
-	local maxHeight=bottom-12
 	local omitted=0
 	if shootingMode and watching then
 		rule()
@@ -2109,6 +2286,7 @@ local function drawModHud()
 	if omitted>0 then copy('+'..omitted..' campos de tiro sem espaco',muted,3)end
 	rule()
 	push('footer',{},cardRow)
+	end -- full card
 	total=total+inset
 	-- On unusually large text scaling, remove optional tail items while keeping a bounded card.
 	while total>maxHeight and #steps>5 do
@@ -2117,8 +2295,8 @@ local function drawModHud()
 		if priority<=0 then break end
 		local removed=table.remove(steps,selected);total=total-removed.height
 	end
-	local x=sw-cardWidth-margin
-	local y=math.max(12,math.min(top,bottom-total))
+	local x,y=hudUI.anchor(sw,sh,cardWidth,total,bottom,margin)
+	hudUI.bounds={x=x,y=y,w=cardWidth,h=total,bottom=bottom,margin=margin}
 	local left,right=x+inset,x+cardWidth-inset
 	local cursor=y+inset
 	local function rounded(bx,by,bw,bh,r,color)
@@ -2136,7 +2314,11 @@ local function drawModHud()
 	local function text(value,tx,ty,color)renderFontDrawText(hudFont,value,tx,ty,color or white)end
 	for _,step in ipairs(steps)do
 		local data=step.data
-		if step.kind=='header' then
+		if step.kind=='discreet' then
+			local name='AdminGT';local mode=cf.monitor.enabled and 'CF ativo' or 'Sem RPTs'
+			text(name,left,cursor,accent)
+			text(fit(mode,cardInner-measure(name)-columnGap),right-measure(fit(mode,cardInner-measure(name)-columnGap)),cursor,muted)
+		elseif step.kind=='header' then
 			rounded(left,cursor+math.floor(line/2)-2,5,5,2,accent)
 			titleText('AdminGT',left+12,cursor,cardInner-measure('ADMIN')-36,white)
 			local label='ADMIN';local w=measure(label)+12
@@ -2205,7 +2387,7 @@ function main()
 	Register_CMD()
 	updater.canReload=function()
 		return not eventPrint.busy and not eventPrint.state and #eventPrint.jobs==0 and #eventPrint.pending==0
-			and watchedPlayerId==nil and not voice.record and not voice.upload and not voice.download and not voice.playing
+			and watchedPlayerId==nil and not hudUI.editor.v and not voice.record and not voice.upload and not voice.download and not voice.playing
 			and not printShare.capturing and not printShare.upload and not forum.active and not forum.network and not gradeCF.active
 	end
 	if AdminGTLoader and not AdminGTLoader.healthy() then error("Falha ao confirmar versao no loader.ini") end
@@ -2234,7 +2416,7 @@ function main()
 
 		local connected = isSampAvailable()
 		local voiceEnabled = connected and modEnabled and modules.Voice
-		local canUseF11 = connected and modEnabled and voiceFocused and not main_window_state.v and not cf.window.v and not forum:isOpen() and not agenda:isOpen()
+		local canUseF11 = connected and modEnabled and voiceFocused and not hudUI.editor.v and not main_window_state.v and not cf.window.v and not forum:isOpen() and not agenda:isOpen()
 			and not printShare.viewer.v and not printShare.cursor and not eventPrint.busy and not printShare.capturing
 			and not interfaceInputActive(sampIsChatInputActive) and not interfaceInputActive(sampIsDialogActive)
 			and not interfaceInputActive(isSampfuncsConsoleActive) and not interfaceInputActive(isPauseMenuActive)
@@ -2255,8 +2437,8 @@ function main()
 		end
 		local showPrint = connected and modEnabled and modules.PrintShare and not printShare.capturing and not eventPrint.hideHud
 			and (printShare.viewer.v or #printShare.notice > 0)
-		var_0_3.Process = main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or showPrint or (agenda.enabled and agenda.window.v and not eventPrint.hideHud and not printShare.capturing)
-		var_0_3.ShowCursor = main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or (showPrint and (printShare.cursor or printShare.viewer.v)) or false
+		var_0_3.Process = hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or showPrint or (agenda.enabled and agenda.window.v and not eventPrint.hideHud and not printShare.capturing)
+		var_0_3.ShowCursor = hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or (showPrint and (printShare.cursor or printShare.viewer.v)) or false
 		var_0_3.DisableInput = not var_0_3.ShowCursor
 		_, ID = sampGetPlayerIdByCharHandle(PLAYER_PED)
 		cf.localId = ID
@@ -2278,6 +2460,7 @@ function var_0_3.OnDrawFrame()
 	forum:draw()
 	if not eventPrint.hideHud and not printShare.capturing then agenda:draw() end
 	local var_2_0, var_2_1 = getScreenResolution()
+	hudUI.drawEditor()
 	if printShare.connected and modEnabled and modules.PrintShare and not eventPrint.hideHud then
 		printShare:draw(var_2_0, var_2_1, printShare.cursor or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen())
 	end
@@ -2303,6 +2486,7 @@ function var_0_3.OnDrawFrame()
 		end
 		var_0_3.TextUnformatted(shootingMode and "Modo tiro: ATIVADO | /agt volta ao menu reduzido."
 			or "Menu reduzido | /agt modotiro abre tiros e armas.")
+		hudUI.drawSettings()
 		keybinds:draw(var_0_3,SaveToINI)
 		var_0_3.TextUnformatted("Filtro de RPT: "..rptFilter.mode:upper().." | /agt rpt todos | /agt rpt cf")
 		if var_0_3.CollapsingHeader("Agenda CF e atualizacoes") then
@@ -2577,9 +2761,19 @@ function Register_CMD()
 	sampRegisterChatCommand("agt", function(args)
 		args = tostring(args or ""):match("^%s*(.-)%s*$")
 		if args == "" or args:lower() == "config" then
+			if hudUI.editor.v then hudUI.cancelEdit()end
 			local wasShooting=shootingMode
 			setShootingMode(false)
 			main_window_state.v = wasShooting or not main_window_state.v
+			return
+		end
+		if args:lower()=='painel' then
+			if modEnabled and modules.Hud then hudUI.startEdit()else eventMessage('Ative o mod e o painel em /agt config.')end
+			return
+		end
+		if args:lower()=='historico' then
+			hudUI.expanded=not hudUI.expanded
+			eventMessage(observedPlayer and ('Historico do alvo '..(hudUI.expanded and 'expandido.' or 'recolhido.'))or 'Entre no /olhar para ver o historico do alvo.')
 			return
 		end
 		if rptFilter.command(args) then return end
@@ -2851,10 +3045,6 @@ function var_0_2.onPlayerStreamIn(playerId)
     cf.monitor:remove(playerId)
 end
 
-function var_0_2.onPlayerStreamOut(playerId)
-	if observedPlayer and observedPlayer.id==playerId then observedPlayer.vitals=nil end
-end
-
 function var_0_2.onPlayerDeathNotification(killerId, killedId)
 	if observedPlayer and observedPlayer.id==killedId then observedPlayer.vitals=nil end
     cf.monitor:remove(killedId)
@@ -2875,12 +3065,14 @@ function var_0_2.onSetPlayerSkillLevel(playerId, skill, level)
 end
 
 function var_0_2.onPlayerStreamOut(playerId)
+	if observedPlayer and observedPlayer.id==playerId then observedPlayer.vitals=nil end
 	cf.monitor:remove(playerId)
 	weaponMonitor:interrupt(playerId, "jogador fora de alcance")
 	sprintMonitor:interrupt(playerId, "jogador fora de alcance")
 end
 
 function var_0_2.onPlayerDeath(playerId)
+	if observedPlayer and observedPlayer.id==playerId then observedPlayer.vitals=nil end
 	cf.monitor:remove(playerId)
 	weaponMonitor:interrupt(playerId, "jogador morreu")
 	sprintMonitor:interrupt(playerId, "jogador morreu")
