@@ -1,0 +1,1 @@
+O modo discreto e o cartao completo agora mostram o mesmo estado detalhado do modulo AutoOlhar: AGUARDANDO REPORT, ARMADO (apos sair do olhar) ou DESATIVADO. A linha permanece exclusiva de quem tem o modulo opcional instalado; desabilitar sua opcao no menu mostra DESATIVADO.

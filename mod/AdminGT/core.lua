@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(69)
-script_version("3.0.7")
+script_version_number(70)
+script_version("3.0.8")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -2278,12 +2278,11 @@ local function drawModHud()
 		push('pair',{fit(label,labelWidth),values,labelWidth,color or white},cardRow*#values,priority)
 	end
 	local displayVersion='v'..require('lib.BulletTrack.github_source').version
+	local autoState=privateRuntime and privateRuntime:hudRow(watchedPlayerId,good,warn) or nil
+	if autoState and not modules.AutoOlhar then autoState={'AutoOlhar','DESATIVADO',warn}end
 	if discreet then
 		push('discreet',{displayVersion},cardRow+3)
-		if privateRuntime then
-			local active=modules.AutoOlhar and privateRuntime.armed
-			pair('AutoOlhar',active and 'ATIVO' or 'DESATIVADO',active and good or warn)
-		end
+		if autoState then pair(autoState[1],autoState[2],autoState[3])end
 	else
 	push('header',{},math.max(cardRow,titleHeight)+5)
 	rule()
@@ -2303,10 +2302,7 @@ local function drawModHud()
 	end
 	push('pills',{'CF '..(cf.monitor.enabled and 'ativo' or 'desativado'),'RPT: '..(rptFilter.mode=='cf' and 'CF' or 'todos')},cardRow+5)
 	if cf.monitor.enabled then copy(string.format('%d monitorados / %d com colete',cfStats.tracked,cfStats.withArmor),muted,2)end
-	if privateRuntime then
-		local state=privateRuntime:hudRow(watchedPlayerId,good,warn)
-		if state then pair(state[1],state[2],state[3],2)end
-	end
+	if autoState then pair(autoState[1],autoState[2],autoState[3],2)end
 	if watching then
 		copy('MOTIVO',muted,2);copy(player.reason or 'Observacao manual',white,2)
 		if historyText~='--' and historyText~='nenhum registro' then pair('Historico',historyText,white,3)end
