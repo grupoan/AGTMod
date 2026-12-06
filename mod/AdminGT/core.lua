@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(65)
-script_version("3.0.3")
+script_version_number(66)
+script_version("3.0.4")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -295,7 +295,7 @@ local observedPlayer = nil
 local spectatorConfirmed = false
 local countdown = nil
 local lastProfileRefresh = nil
-local hudFont = nil
+local hudFont, hudTitleFont = nil, nil
 local hudFontSize = nil
 local sendingObservationCommand = false
 local pendingTargets = {}
@@ -640,6 +640,7 @@ local function selectObservedPlayer(id, report, save)
 		reporter = report and report.reporter or old and old.reporter or "--",
 		reporterId = report and report.reporterId or old and old.reporterId,
 		recordedAt = report and os.date("%d/%m/%Y %H:%M:%S") or old and old.recordedAt or os.date("%d/%m/%Y %H:%M:%S"),
+		vitals = old and old.vitals or nil,
 		detailsLoaded = true
 	}
 	lastProfileRefresh = nil
@@ -676,6 +677,7 @@ local function stageObservedPlayer(id, report, save, confirmed)
 		reporter = report and report.reporter or old and old.reporter or "--",
 		reporterId = report and report.reporterId or old and old.reporterId,
 		recordedAt = old and old.recordedAt or os.date("%d/%m/%Y %H:%M:%S"),
+		vitals = old and old.vitals or nil,
 		detailsLoaded = false
 	}
 	local previous = pendingProfile and pendingProfile.id == id and pendingProfile or nil
@@ -1809,19 +1811,20 @@ local function processAdminRuntime()
 	end
 end
 
--- Escala do painel: 1 = tamanho original, 0.5 = metade. Fonte e espacos acompanham.
-local HUD_SCALE = 0.5
-
 -- Painel local, sem janela, cursor ou textdraw enviado ao servidor.
 local function drawModHud()
 	if not modEnabled or not modules.Hud or isPauseMenuActive() or type(renderCreateFont) ~= "function" then return end
 	-- Fora do print de evento.
 	if eventPrint.hideHud or printShare.capturing then return end
 	local sw, sh = getScreenResolution()
-	local size = math.max(6, math.floor(math.max(9, math.min(14, sh / 65)) * HUD_SCALE + 0.5))
+	local size = math.max(7, math.min(10, math.floor(sh / 110 + 0.5)))
 	if not hudFont or hudFontSize ~= size then
-		if hudFont and type(renderReleaseFont) == "function" then renderReleaseFont(hudFont) end
-		hudFont = renderCreateFont("Tahoma", size, 5)
+		if type(renderReleaseFont) == "function" then
+			if hudFont then renderReleaseFont(hudFont) end
+			if hudTitleFont then renderReleaseFont(hudTitleFont) end
+		end
+		hudFont = renderCreateFont("Tahoma", size, 0)
+		hudTitleFont = renderCreateFont("Tahoma", size+2, 1)
 		hudFontSize = size
 	end
 	-- O tamanho pedido a renderCreateFont nao e a altura final dos caracteres.
@@ -1920,27 +1923,6 @@ local function drawModHud()
 		queueTitleColor = warn
 	end
 	local vidaArmed = vidaConfirm and now >= vidaConfirm.at and now - vidaConfirm.at <= VIDA_CONFIRM_WINDOW
-	local commands = {
-		{keybinds:hudLabel("toggle"), "Liga / desliga o mod"},
-		{keybinds:hudLabel("tapa"), "/tapa ID"},
-		{keybinds:hudLabel("slaprt"), "/slaprt ID"},
-		{keybinds:hudLabel("notice"), "@ Lendo o RPT (adm)"},
-		{keybinds:hudLabel("antirt"), "/antirt ID"},
-		{keybinds:hudLabel("slap"), "/slap ID"},
-		{keybinds:hudLabel("testert"), "/testert ID"},
-		{keybinds:hudLabel("ad"), "Aviso /ad com o nick"},
-		{keybinds:hudLabel("countdown"), string.format("/ad %d ate 0 (a tecla cancela)", COUNTDOWN_START)},
-		{keybinds:hudLabel("vida"), vidaArmed and "APERTE A TECLA DE NOVO" or "/vida ID 0 (aperte 2x)", vidaArmed and warn or white},
-		{keybinds:hudLabel("olhar"), "/olhar ID"},
-		{keybinds:hudLabel("olharoff"), "/olhar off"},
-		{keybinds:hudLabel("report"), "RPT mais recente (segure 5 s: zera)"},
-		{keybinds:hudLabel("event"), "Print de evento (inicio / fim)"},
-		{keybinds:hudLabel("ip"), "/verip ID (IP ou MD5)"},
-		{keybinds:hudLabel("media"), "Toque: print | Segure: voz"}
-	}
-	if privateRuntime then table.insert(commands,2,privateRuntime:shortcut({label=function(_,id)return keybinds:hudLabel(id)end})) end
-	local title, version = "AdminGT", "3.0.3 | ADMIN"
-	local footer = "/agt config    /agt modotiro    /agt cf"
 
 	-- Size the columns independently and reserve readable space for values.
 	local function fit(value, maxWidth)
@@ -1973,36 +1955,7 @@ local function drawModHud()
 		end
 		return lines
 	end
-	local infoLabel,keyLabel,queueLabel=0,0,0
-	for _,item in ipairs(info)do infoLabel=math.max(infoLabel,measure(item[1]))end
-	for _,item in ipairs(commands)do keyLabel=math.max(keyLabel,measure(item[1]))end
-	for _,item in ipairs(queue)do queueLabel=math.max(queueLabel,measure(item[1]))end
-	local bar=2
-	local content=math.max(measure(title)+columnGap+measure(version),measure(footer))
-	for _,item in ipairs(info)do content=math.max(content,infoLabel+columnGap+math.min(measure(cleanPlayerText(item[2])),measure('0000000000000000000000000000000000')))end
-
 	local margin=math.max(8,math.floor(sw*0.006))
-	local maxWidth=math.min(sw-margin*2,math.max(280,math.min(520,sw*0.34)))
-	local width=math.floor(math.min(maxWidth,math.max(280,content+padding*2+bar)))
-	local inner=width-padding*2-bar
-	infoLabel=math.min(infoLabel,math.floor(inner*0.34))
-	keyLabel=math.min(keyLabel,math.floor(inner*0.40))
-	queueLabel=math.min(queueLabel,math.floor(inner*0.20))
-	local function plan(items,labelWidth,maxLines)
-		local planned,total={},0
-		for _,item in ipairs(items)do
-			local labels=wrap(item[1],labelWidth)
-			local values=wrap(item[2],inner-labelWidth-columnGap,maxLines)
-			local height=math.max(#labels,#values)*line+math.max(2,math.floor(line*0.20))
-			planned[#planned+1]={labels=labels,values=values,height=height,color=item[3]or white}
-			total=total+height
-		end
-		return planned,total
-	end
-	local infoRows,infoHeight=plan(info,infoLabel,2)
-	local commandRows,commandHeight=plan(commands,keyLabel)
-	local newest={};for index=1,math.min(6,#queue)do newest[index]=queue[index]end
-	local queueRows=plan(newest,queueLabel,2)
 	-- Two alternative keys per action; display abbreviations never change bindings.
 	local dock = {}
 	local function add(id, label, color)
@@ -2061,67 +2014,172 @@ local function drawModHud()
 		if col<columns then renderDrawBox(cx-math.floor(gap/2),dy+dockPadding,1,dockHeight-dockPadding*2,0x25FFFFFF) end
 	end
 
+	-- Plan the card before drawing, so long names and small screens keep their bounds.
+	local watching=player and spectatorConfirmed and watchedPlayerId==player.id
+	local cardWidth=math.floor(math.min(sw-margin*2,math.max(250,math.min(340,sw*0.20),line*18)))
+	local inset=math.max(10,math.floor(line*0.8))
+	local cardInner=cardWidth-inset*2
+	local cardRow=line+math.max(4,math.floor(line*0.30))
+	local titleHeight=type(renderGetFontDrawHeight)=='function' and renderGetFontDrawHeight(hudTitleFont) or line+3
+	local function titleText(value,tx,ty,maxWidth,color)
+		local function length(text)
+			return type(renderGetFontDrawTextLength)=='function' and renderGetFontDrawTextLength(hudTitleFont,text) or measure(text)*(size+2)/size
+		end
+		value=cleanPlayerText(value)
+		if length(value)>maxWidth then
+			while #value>0 and length(value..'...')>maxWidth do value=value:sub(1,-2) end
+			value=value..'...'
+		end
+		renderFontDrawText(hudTitleFont,value,tx,ty,color or white)
+	end
+	local steps,total={},inset
+	local function push(kind,data,height,priority)
+		steps[#steps+1]={kind=kind,data=data,height=height,priority=priority or 0};total=total+height
+	end
+	local function copy(value,color,priority)
+		for _,text in ipairs(wrap(value,cardInner,2))do push('text',{text,color or white},cardRow,priority)end
+	end
+	local function rule()push('rule',{},math.max(9,math.floor(line*0.75)),4)end
+	local function pair(label,value,color,priority)
+		local labelWidth=math.min(measure(label),cardInner*0.38)
+		local values=wrap(value,cardInner-labelWidth-columnGap,2)
+		push('pair',{fit(label,labelWidth),values,labelWidth,color or white},cardRow*#values,priority)
+	end
+	push('header',{},math.max(cardRow,titleHeight)+5)
+	rule()
+	copy(watching and 'EM OBSERVACAO' or player and 'AGUARDANDO CONFIRMACAO' or 'SEM OBSERVACAO',muted)
+	push('name',{player and player.nickname or 'Aguardando jogador',player and ('#'..player.id)},math.max(cardRow,titleHeight)+3)
+	if watching then
+		local sample=player.vitals
+		local clock=require('lib.BulletTrack.obs_codec')
+		if sample and clock.elapsed(clock.tick(),sample.at)>3000 then sample=nil end
+		push('vitals',{sample and sample.health,sample and sample.armor},cardRow+10)
+		local status=olharText:gsub('^OK%s*','')
+		copy('Olhar ativo'..(status~='' and '  '..status or '')..'  |  '..tostring(player.ping)..' ms',good)
+	elseif player then
+		copy('Aguardando o servidor confirmar /olhar.',warn,1)
+	else
+		copy('Selecione um RPT ou use /olhar ID',muted,1)
+	end
+	push('pills',{'CF '..(cf.monitor.enabled and 'ativo' or 'desativado'),'RPT: '..(rptFilter.mode=='cf' and 'CF' or 'todos')},cardRow+5)
+	if cf.monitor.enabled then copy(string.format('%d monitorados / %d com colete',cfStats.tracked,cfStats.withArmor),muted,2)end
+	if privateRuntime then
+		local state=privateRuntime:hudRow(watchedPlayerId,good,warn)
+		if state then pair(state[1],state[2],state[3],2)end
+	end
+	if watching then
+		copy('MOTIVO',muted,2);copy(player.reason or 'Observacao manual',white,2)
+		if historyText~='--' and historyText~='nenhum registro' then pair('Historico',historyText,white,3)end
+		if modules.Sprint and ((sprintView.durationMs or 0)>0 or sprintView.suspicious) then pair('Corrida',sprintView.label,sprintView.suspicious and warn or muted,3)end
+	end
+	if countdown then pair('Contagem',countdown.value==0 and 'Finalizada' or tostring(countdown.value),warn)end
+	if eventPrint.state or eventPrint.busy or #eventPrint.jobs>0 then
+		for _,item in ipairs(info)do if item[1]=='Evento' then pair(item[1],item[2],warn)end end
+	end
+	if modules.Obs and obsView.connected then
+		rule();pair('OBS',obsView.label,obsView.active and good or muted)
+		if obsView.file and obsView.file~='--' then copy(u8:decode(obsView.file),muted,3)end
+		if obsView.previousLabel and obsView.previousLabel~='--' then pair('Video ant.',u8:decode(obsView.previousLabel),muted,3)end
+	end
+	-- Shooting details remain opt-in; reserve room for the footer and queue summary.
 	local bottom=math.min(math.floor(sh*0.90),dy-sectionGap)
+	local top=math.floor(sh*0.20)
+	local reserve=cardRow*3+inset*2
 	local maxHeight=bottom-12
-	local base=padding*2+row*2+sectionGap*3
-	local showCommands=false -- Shortcuts use their own compact bottom dock.
-	local height=base+infoHeight+(showCommands and(row+commandHeight)or 0)
-	local visibleQueue={}
-	if #queueRows>0 then
-		local used=row+sectionGap
-		for index=1,math.min(6,#queueRows)do
-			local nextRow=queueRows[index]
-			if height+used+nextRow.height+row>maxHeight then break end
-			visibleQueue[#visibleQueue+1]=nextRow;used=used+nextRow.height
-		end
-		if #visibleQueue>0 then height=height+used+(#visibleQueue<#queue and row or 0)end
-	end
-	-- Very large system text or full shooting mode may need a compact summary.
-	local omittedInfo=0
-	while height>maxHeight and #infoRows>1 do
-		local removed=table.remove(infoRows)
-		height=height-removed.height;omittedInfo=omittedInfo+1
-	end
-	local x=sw-width-margin
-	local y=math.max(12,math.min(math.floor(sh*0.30),bottom-height))
-	renderDrawBox(x,y,width,height,0xD0121924)
-	renderDrawBox(x,y,bar,height,accent)
-	local left,right=x+bar+padding,x+width-padding
-	local cursor=y+padding
-	local function drawRows(items,labelWidth,labelColor)
-		for _,item in ipairs(items)do
-			for index,text in ipairs(item.labels)do renderFontDrawText(hudFont,text,left,cursor+(index-1)*line,labelColor or muted)end
-			for index,text in ipairs(item.values)do renderFontDrawText(hudFont,text,left+labelWidth+columnGap,cursor+(index-1)*line,item.color)end
-			cursor=cursor+item.height
+	local omitted=0
+	if shootingMode and watching then
+		rule()
+		for _,item in ipairs(info)do
+			if shootingRows[item[1]] then
+				if total+cardRow*2+reserve<=maxHeight then pair(item[1],item[2],item[3])else omitted=omitted+1 end
+			end
 		end
 	end
-	local function separator()
-		renderDrawBox(left,cursor+math.floor(sectionGap/2),right-left,1,0x30FFFFFF)
-		cursor=cursor+sectionGap
+	rule()
+	copy(queueClearHold and not queueClearHold.cleared and queueTitle or string.format('DENUNCIAS  %d  /  %d jogadores',queueTotal,#queue),queueTitleColor)
+	local shown=0
+	for index=1,math.min(3,#queue)do
+		if total+cardRow+inset+cardRow*2>maxHeight then break end
+		local entry=queue[index]
+		local original=visibleReports[#visibleReports-index+1]
+		push('queue',{'#'..entry[1]..' '..original.nickname,'x'..original.count},cardRow,2)
+		shown=shown+1
 	end
-	renderFontDrawText(hudFont,title,left,cursor,accent)
-	renderFontDrawText(hudFont,version,right-measure(version),cursor,muted)
-	cursor=cursor+row;separator()
-	drawRows(infoRows,infoLabel)
-	separator()
-	if #visibleQueue>0 then
-		renderFontDrawText(hudFont,fit(queueTitle,inner),left,cursor,queueTitleColor)
-		cursor=cursor+row;drawRows(visibleQueue,queueLabel,accent)
-		if #visibleQueue<#queue then
-			renderFontDrawText(hudFont,fit('+'..(#queue-#visibleQueue)..' jogadores na fila | '..keybinds:hudLabel('report')..': proximo',inner),left,cursor,muted)
-			cursor=cursor+row
+	if #queue>shown then copy('+'..(#queue-shown)..' jogadores na fila',muted,2)end
+	if omitted>0 then copy('+'..omitted..' campos de tiro sem espaco',muted,3)end
+	rule()
+	push('footer',{},cardRow)
+	total=total+inset
+	-- On unusually large text scaling, remove optional tail items while keeping a bounded card.
+	while total>maxHeight and #steps>5 do
+		local selected,priority=nil,-1
+		for index,step in ipairs(steps)do if step.priority>priority then selected,priority=index,step.priority end end
+		if priority<=0 then break end
+		local removed=table.remove(steps,selected);total=total-removed.height
+	end
+	local x=sw-cardWidth-margin
+	local y=math.max(12,math.min(top,bottom-total))
+	local left,right=x+inset,x+cardWidth-inset
+	local cursor=y+inset
+	local function rounded(bx,by,bw,bh,r,color)
+		r=math.min(r,math.floor(bw/2),math.floor(bh/2))
+		if r<1 then renderDrawBox(bx,by,bw,bh,color);return end
+		renderDrawBox(bx,by+r,bw,bh-r*2,color)
+		for yy=0,r-1 do
+			local edge=math.ceil(r-math.sqrt(r*r-(r-yy-0.5)^2))
+			renderDrawBox(bx+edge,by+yy,bw-edge*2,1,color)
+			renderDrawBox(bx+edge,by+bh-yy-1,bw-edge*2,1,color)
 		end
-		separator()
 	end
-	if showCommands then
-		renderFontDrawText(hudFont,'ATALHOS',left,cursor,accent)
-		cursor=cursor+row;drawRows(commandRows,keyLabel,accent)
+	rounded(x,y,cardWidth,total,8,0x88586A7D)
+	rounded(x+1,y+1,cardWidth-2,total-2,7,0xED171E28)
+	local function text(value,tx,ty,color)renderFontDrawText(hudFont,value,tx,ty,color or white)end
+	for _,step in ipairs(steps)do
+		local data=step.data
+		if step.kind=='header' then
+			rounded(left,cursor+math.floor(line/2)-2,5,5,2,accent)
+			titleText('AdminGT',left+12,cursor,cardInner-measure('ADMIN')-36,white)
+			local label='ADMIN';local w=measure(label)+12
+			rounded(right-w,cursor-2,w,line+5,5,0xFF284451)
+			text(label,right-w+6,cursor,accent)
+		elseif step.kind=='rule' then
+			renderDrawBox(left,cursor+math.floor(step.height/2),cardInner,1,0x305C6D7C)
+		elseif step.kind=='text' then text(data[1],left,cursor,data[2])
+		elseif step.kind=='name' then
+			local idWidth=data[2] and measure(data[2])+columnGap or 0
+			titleText(data[1],left,cursor,cardInner-idWidth,white)
+			if data[2] then text(data[2],right-measure(data[2]),cursor,muted)end
+		elseif step.kind=='pair' then
+			text(data[1],left,cursor,muted)
+			for index,value in ipairs(data[2])do text(value,left+data[3]+columnGap,cursor+(index-1)*cardRow,data[4])end
+		elseif step.kind=='pills' then
+			local half=math.floor((cardInner-columnGap)/2)
+			for index,label in ipairs(data)do
+				local px=left+(index-1)*(half+columnGap)
+				rounded(px,cursor-1,half,cardRow,5,0xFF28343F)
+				text(fit(label,half-12),px+6,cursor+1,index==1 and(cf.monitor.enabled and good or muted)or accent)
+			end
+		elseif step.kind=='vitals' then
+			local half=math.floor((cardInner-columnGap)/2)
+			for index,label in ipairs({'Vida','Colete'})do
+				local px=left+(index-1)*(half+columnGap)
+				local value=data[index];local number=value and tostring(math.floor(value+0.5))or '--'
+				local color=index==1 and 0xFFF45D6C or 0xFF52BDEB
+				text(label,px,cursor,color);text(number,px+half-measure(number),cursor,white)
+				rounded(px,cursor+line+3,half,4,2,0xFF34404D)
+				if value and value>0 then rounded(px,cursor+line+3,math.max(1,math.floor(half*math.min(100,value)/100)),4,2,color)end
+			end
+		elseif step.kind=='queue' then
+			local countWidth=measure(data[2])
+			text(fit(data[1],cardInner-countWidth-columnGap),left,cursor,white)
+			text(data[2],right-countWidth,cursor,accent)
+		elseif step.kind=='footer' then
+			local config='/agt config';local w=measure(config)
+			text(fit(keybinds:hudLabel('report'):gsub('Num','N'):gsub(' / ','/')..'  Ultimo RPT',cardInner-w-columnGap),left,cursor,muted)
+			text(config,right-w,cursor,accent)
+		end
+		cursor=cursor+step.height
 	end
-	separator()
-	local help=omittedInfo>0 and'Painel completo: /agt modotiro'or footer
-	renderFontDrawText(hudFont,fit(help,inner),left,cursor,muted)
-
-
 
 end
 
@@ -2772,6 +2830,13 @@ end
 
 -- Apenas dados Lua e relogio Win32 nos novos eventos; nenhum opcode GTA.
 function var_0_2.onPlayerSync(playerId, data)
+	-- Cache only the confirmed target's sync; no game opcode or IO in this callback.
+	if modEnabled and spectatorConfirmed and observedPlayer and watchedPlayerId==playerId and data then
+		local health,armor=tonumber(data.health),tonumber(data.armor)
+		if health and armor and health==health and armor==armor and health>=0 and health<=255 and armor>=0 and armor<=255 then
+			observedPlayer.vitals={health=health,armor=armor,at=require('lib.BulletTrack.obs_codec').tick()}
+		else observedPlayer.vitals=nil end
+	end
 	if modEnabled then cf.monitor:onSync(playerId, data) end
 	if modEnabled and modules.Sprint and spectatorConfirmed and watchedPlayerId == playerId then
 		sprintMonitor:onSync(playerId, data)
@@ -2782,10 +2847,16 @@ function var_0_2.onPlayerSync(playerId, data)
 end
 
 function var_0_2.onPlayerStreamIn(playerId)
+	if observedPlayer and observedPlayer.id==playerId then observedPlayer.vitals=nil end
     cf.monitor:remove(playerId)
 end
 
+function var_0_2.onPlayerStreamOut(playerId)
+	if observedPlayer and observedPlayer.id==playerId then observedPlayer.vitals=nil end
+end
+
 function var_0_2.onPlayerDeathNotification(killerId, killedId)
+	if observedPlayer and observedPlayer.id==killedId then observedPlayer.vitals=nil end
     cf.monitor:remove(killedId)
 end
 
