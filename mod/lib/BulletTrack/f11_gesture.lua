@@ -64,6 +64,7 @@ local definitions={
  {'ip','Consultar IP do jogador',{NUMPAD_ENTER,0}},
  {'media','Print / segurar para audio',{0x7A,0}},
  {'cursor','Cursor de notificacao / fechar imagem',{0x7B,0}},
+ {'hudcursor','Cursor do painel (ligar / desligar)',{0x58,0}},
 }
 local names={[0]='Sem tecla',[9]='Tab',[13]='Enter',[32]='Espaco',[33]='Page Up',[34]='Page Down',
  [35]='End',[36]='Home',[37]='Esquerda',[38]='Cima',[39]='Direita',[40]='Baixo',[45]='Insert',[46]='Delete',

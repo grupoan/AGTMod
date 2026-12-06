@@ -4,6 +4,7 @@ local keys=Input.newBindings();keys:load({})
 assert(keys:label('tapa')=='1 / Numpad 1')
 assert(keys:hudLabel('tapa')=='1 / Num1','HUD uses compact names without changing normal labels')
 assert(keys:hudLabel('toggle')=='Del'and keys:hudLabel('ip')=='NumEnter')
+assert(keys:label('hudcursor')=='X','X is the default HUD cursor toggle')
 local saved=0
 local function save()saved=saved+1;return true end
 keys:begin('tapa',1);keys:onMessage(0x100,117,0)

@@ -18,7 +18,7 @@ local function new(settings)
  local env=setmetatable({var_0_3=ui,var_0_5={HudSettings=settings or{}},cf={},
   cleanPlayerText=function(v)return tostring(v or''):gsub('{%x+}',''):gsub('[%c]',' ')end,
   rptFilter={mode='todos',isRed=function(v)return v=='0xFF0000AA'end},
-  main_window_state={v=false},keybinds={resetInput=function()end},F11={reset=function()end},
+  main_window_state={v=false},keybinds={resetInput=function()end,hudLabel=function()return 'X'end},F11={reset=function()end},
   modEnabled=true,modules={Hud=true},eventPrint={},printShare={},
   getScreenResolution=function()return 800,600 end,u8=function(s)return s end,
   SaveToINI=function()calls.saves=calls.saves+1;return not calls.fail end,
@@ -102,4 +102,28 @@ compact.editor.v=false;cenv.main_window_state.v=true
 check(not compact.isDiscreet(nil,0,nil,idle,false),'The settings window shows a full preview')
 cenv.main_window_state.v=false;compact.settings.Discreet=false
 check(not compact.isDiscreet(nil,0,nil,idle,false),'The user can disable automatic collapse')
+local pointer,penv,pcalls=new()
+penv.voiceFocused=true;penv.cf.window={v=false}
+penv.forum={isOpen=function()return false end};penv.agenda={isOpen=function()return false end}
+penv.printShare.viewer={v=false}
+pointer.settings.X=80;pointer.settings.Y=20
+pointer.bounds={x=400,y=100,w=250,h=200,bottom=500,margin=8}
+pointer.hits={header={x=400,y=100,w=250,h=30},history={x=410,y=200,w=230,h=20},config={x=550,y=270,w=90,h=20}}
+pointer.toggleCursor()
+check(pointer.cursor and not pointer.editor.v,'One key enables the cursor without the editor dialog')
+pcalls.mouse={x=410,y=110};pcalls.clicked=true;pcalls.down=true;pointer.drawCursor()
+pcalls.clicked=false;pcalls.mouse={x=100,y=200};pointer.drawCursor()
+check(pointer.settings.X==15 and pointer.settings.Y==62,'Cursor mode also allows dragging')
+pcalls.down=false;pointer.drawCursor()
+check(pcalls.saves==1 and pointer.cursor,'Releasing a drag saves once and leaves the cursor active')
+pointer.drawCursor();check(pcalls.saves==1,'An idle cursor never repeats the save')
+pcalls.clicked=true;pcalls.mouse={x=420,y=210};pointer.drawCursor()
+check(pointer.expanded,'Clicking the history heading expands it')
+pointer.drawCursor();check(not pointer.expanded,'Clicking again collapses history')
+pcalls.mouse={x=560,y=280};pointer.drawCursor()
+check(penv.main_window_state.v and not pointer.cursor,'Clicking settings opens the menu and releases the HUD cursor')
+penv.main_window_state.v=false;pointer.toggleCursor();pointer.toggleCursor()
+check(not pointer.cursor,'The same key disables the cursor')
+pointer.toggleCursor();penv.voiceFocused=false;pointer.drawCursor()
+check(not pointer.cursor,'Losing focus releases the cursor')
 return 'HUD personalization passed '..checks..' checks'

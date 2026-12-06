@@ -1,6 +1,6 @@
 -- Public read-only endpoints. No GitHub token is distributed with the mod.
 return {
- repo='grupoan/AGTMod',channel='normal',version='3.0.5',number=67,
+ repo='grupoan/AGTMod',channel='normal',version='3.0.6',number=68,
  agenda='https://raw.githubusercontent.com/grupoan/AGTMod/main/data/agenda.json',
  luaManifest='https://github.com/grupoan/AGTMod/releases/latest/download/update-lua.json',
  manifest='https://github.com/grupoan/AGTMod/releases/latest/download/update-normal.json',

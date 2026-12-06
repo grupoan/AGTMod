@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(67)
-script_version("3.0.5")
+script_version_number(68)
+script_version("3.0.6")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -980,7 +980,7 @@ local function setModEnabled(enabled)
 	lastObservationCommand = nil
 	countdown = nil
 	main_window_state.v = false
-	hudUI.cancelEdit()
+	hudUI.closeCursor(false);hudUI.cancelEdit()
 	clearTrackedBullets()
 	local status = enabled and "Mod ativado." or "Mod desativado. "..keybinds:label("toggle").." para reativar."
 	sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}" .. status, -1)
@@ -1204,7 +1204,7 @@ function var_0_2.onConnectionLost()
 	weaponMonitor:clearConnection()
 	pendingConnectionNotice = "Conexao perdida (evento recebido do SA-MP)."
 	reportQueue = {}
-	hudUI.history={};hudUI.order={};hudUI.expanded=false;hudUI.cancelEdit()
+	hudUI.history={};hudUI.order={};hudUI.expanded=false;hudUI.closeCursor(false);hudUI.cancelEdit()
 	clearObservedPlayer("conexao encerrada")
 end
 
@@ -1215,7 +1215,7 @@ function var_0_2.onConnectionClosed()
 	weaponMonitor:clearConnection()
 	pendingConnectionNotice = "Conexao encerrada (evento recebido do SA-MP)."
 	reportQueue = {}
-	hudUI.history={};hudUI.order={};hudUI.expanded=false;hudUI.cancelEdit()
+	hudUI.history={};hudUI.order={};hudUI.expanded=false;hudUI.closeCursor(false);hudUI.cancelEdit()
 	clearObservedPlayer("conexao encerrada")
 end
 
@@ -1226,7 +1226,7 @@ function var_0_2.onConnectionRejected(reason)
 	weaponMonitor:clearConnection()
 	pendingConnectionNotice = "Conexao rejeitada pelo servidor; motivo=" .. tostring(reason)
 	reportQueue = {}
-	hudUI.history={};hudUI.order={};hudUI.expanded=false;hudUI.cancelEdit()
+	hudUI.history={};hudUI.order={};hudUI.expanded=false;hudUI.closeCursor(false);hudUI.cancelEdit()
 	clearObservedPlayer("conexao encerrada")
 end
 
@@ -1283,7 +1283,61 @@ function hudUI.recent(nickname)
 	return visible
 end
 cf.onAlert=function(nickname,kind,summary)hudUI.record(nickname,'CF '..kind,summary)end
+function hudUI.releaseCursorDrag()
+	if not hudUI.cursorBefore then return end
+	local changes={X=hudUI.settings.X,Y=hudUI.settings.Y}
+	hudUI.settings.X=hudUI.cursorBefore.X;hudUI.settings.Y=hudUI.cursorBefore.Y
+	if changes.X~=hudUI.settings.X or changes.Y~=hudUI.settings.Y then hudUI.save(changes)end
+	hudUI.cursorBefore=nil;hudUI.cursorDrag=nil
+end
+function hudUI.closeCursor(save)
+	if save then hudUI.releaseCursorDrag()
+	elseif hudUI.cursorBefore then
+		hudUI.settings.X=hudUI.cursorBefore.X;hudUI.settings.Y=hudUI.cursorBefore.Y
+	end
+	hudUI.cursor=false;hudUI.cursorBefore=nil;hudUI.cursorDrag=nil
+end
+function hudUI.toggleCursor()
+	if hudUI.cursor then hudUI.closeCursor(true)
+	else hudUI.cursor=true;F11:reset()end
+end
+function hudUI.hit(rect,mouse)
+	return rect and mouse.x>=rect.x and mouse.x<=rect.x+rect.w and mouse.y>=rect.y and mouse.y<=rect.y+rect.h
+end
+function hudUI.drawCursor()
+	if not hudUI.cursor then return end
+	if not modEnabled or not modules.Hud or not voiceFocused then hudUI.closeCursor(false);return end
+	if main_window_state.v or hudUI.editor.v or cf.window.v or forum:isOpen() or agenda:isOpen()
+		or printShare.viewer.v or printShare.cursor or eventPrint.hideHud or printShare.capturing then
+		hudUI.closeCursor(true);return
+	end
+	local ui=var_0_3
+	-- The native card has no ImGui window; explicitly capture its mouse input.
+	if type(ui.CaptureMouseFromApp)=='function' then ui.CaptureMouseFromApp(true)end
+	local mouse=ui.GetMousePos()
+	local hits=hudUI.hits or{}
+	local bounds=hudUI.bounds
+	if ui.IsMouseClicked(0)then
+		if hudUI.hit(hits.config,mouse)then hudUI.closeCursor(true);main_window_state.v=true;return
+		elseif hudUI.hit(hits.history,mouse)then hudUI.expanded=not hudUI.expanded;return
+		elseif bounds and hudUI.hit(hits.header,mouse)then
+			hudUI.cursorBefore={X=hudUI.settings.X,Y=hudUI.settings.Y}
+			hudUI.cursorDrag={x=mouse.x-bounds.x,y=mouse.y-bounds.y}
+		end
+	end
+	if hudUI.cursorDrag and bounds then
+		if ui.IsMouseDown(0)then
+			local sw=getScreenResolution()
+			local horizontal=math.max(0,sw-bounds.w-bounds.margin*2)
+			local vertical=math.max(0,bounds.bottom-bounds.h-12)
+			hudUI.settings.X=horizontal>0 and hudUI.number((mouse.x-hudUI.cursorDrag.x-bounds.margin)*100/horizontal,100,0,100)or 0
+			hudUI.settings.Y=vertical>0 and hudUI.number((mouse.y-hudUI.cursorDrag.y-12)*100/vertical,20,0,100)or 0
+		else hudUI.releaseCursorDrag()end
+	end
+end
+
 function hudUI.startEdit()
+	hudUI.closeCursor(true)
 	if hudUI.editor.v then return end
 	hudUI.before={X=hudUI.settings.X,Y=hudUI.settings.Y}
 	hudUI.editor.v=true;hudUI.drag=nil;main_window_state.v=false
@@ -1342,7 +1396,7 @@ function hudUI.drawEditor()
 	if not hudUI.editor.v and hudUI.before then hudUI.cancelEdit();main_window_state.v=true end
 end
 function hudUI.isDiscreet(player,reports,countdown,event,recording)
-	return hudUI.settings.Discreet and not player and reports==0 and not hudUI.editor.v and not main_window_state.v
+	return hudUI.settings.Discreet and not player and reports==0 and not hudUI.cursor and not hudUI.editor.v and not main_window_state.v
 		and not countdown and not event.state and not event.busy and #event.jobs==0 and not recording
 end
 function hudUI.drawSettings()
@@ -1362,7 +1416,7 @@ function hudUI.drawSettings()
 	if ui.Checkbox('Modo discreto sem alvo e sem denuncias',discreet)then hudUI.save({Discreet=discreet.v})end
 	local expanded=ui.ImBool(hudUI.expanded)
 	if ui.Checkbox('Expandir historico do alvo no painel',expanded)then hudUI.expanded=expanded.v end
-	ui.TextDisabled('/agt historico alterna o historico no cartao.')
+	ui.TextDisabled(keybinds:hudLabel('hudcursor')..' ativa o cursor: clique no historico ou arraste o cabecalho.')
 	ui.TextDisabled('Ultimas 20 ocorrencias por nick, nesta sessao.')
 	if observedPlayer then
 		local rows=hudUI.recent(observedPlayer.nickname)
@@ -1787,13 +1841,21 @@ local function processAdminKeys()
 	local numpadEnter=pressed[0x100D]
 	ipLookup.numpadEnter=false
 
-	if hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or interfaceInputActive(sampIsChatInputActive)
+	if not voiceFocused or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or interfaceInputActive(sampIsChatInputActive)
 		or interfaceInputActive(sampIsDialogActive)
 		or interfaceInputActive(isSampfuncsConsoleActive)
 		or interfaceInputActive(isPauseMenuActive) then
+		if hudUI.cursor then hudUI.closeCursor(true)end
 		hotkeysNeedRelease = true
 		queueClearHold = nil
 		return
+	end
+	-- The cursor toggle remains reachable while other administrative keys are blocked.
+	if hudUI.cursor or hudUI.editor.v then
+		if pressed[0x58] then
+			if hudUI.editor.v then hudUI.cancelEdit()else hudUI.closeCursor(true)end
+		end
+		hotkeysNeedRelease=true;queueClearHold=nil;return
 	end
 	-- Ao fechar o chat, aguarda soltar todas as teclas antes de aceitar novo atalho.
 	if hotkeysNeedRelease then
@@ -1802,6 +1864,10 @@ local function processAdminKeys()
 		return
 	end
 
+	if pressed[0x58] and modEnabled and modules.Hud and not printShare.viewer.v and not printShare.cursor then
+		if hudUI.editor.v then hudUI.cancelEdit()else hudUI.toggleCursor()end
+		queueClearHold=nil;F11:reset();return
+	end
 	if pressed[0x2E] then setModEnabled(not modEnabled); return end
 	if not modEnabled then queueClearHold = nil; return end
 	if modules.PrintShare and pressed[PrintShare.cursorKey] and (printShare.viewer.v or #printShare.notice > 0) then
@@ -1966,6 +2032,7 @@ local function drawModHud()
 	if not modEnabled or not modules.Hud or isPauseMenuActive() or type(renderCreateFont) ~= "function" then return end
 	-- Fora do print de evento.
 	if eventPrint.hideHud or printShare.capturing then return end
+	hudUI.hits={}
 	local sw, sh = getScreenResolution()
 	local size = math.max(5,math.floor(math.max(7, math.min(10, math.floor(sh / 110 + 0.5)))*hudUI.settings.Scale/100+0.5))
 	if not hudFont or hudFontSize ~= size then
@@ -2131,7 +2198,7 @@ local function drawModHud()
 	add('slap','Slap');add('olharoff','Olhar off')
 	add('testert','Teste RT');add('report','Ultimo RPT')
 	add('event','Inicio/Fim');add('ip','Ver IP')
-	add('media','Print/Voz');add('toggle','Liga mod')
+	add('media','Print/Voz');add('toggle','Liga mod');add('hudcursor','Cursor')
 	if privateRuntime then
 		local private=privateRuntime:shortcut({label=function(_,id)return keybinds:hudLabel(id):gsub('Num','N'):gsub(' / ','/')end})
 		if private then dock[#dock+1]={private[1],'AutoOlhar',white} end
@@ -2247,14 +2314,14 @@ local function drawModHud()
 	if watching then
 		local recent=hudUI.recent(player.nickname)
 		rule()
-		copy('HISTORICO RECENTE '..(hudUI.expanded and '[-] ' or '[+] ')..#recent,accent,2)
+		push('history',{'HISTORICO RECENTE '..(hudUI.expanded and '[-] ' or '[+] ')..#recent},cardRow,2)
 		if hudUI.expanded then
 			if #recent==0 then copy('Sem ocorrencias nesta sessao.',muted,3)end
 			for index=#recent,math.max(1,#recent-5),-1 do
 				local entry=recent[index]
 				copy(entry.at..' ['..entry.kind..'] '..entry.detail,entry.kind=='RPT' and muted or warn,3+(#recent-index)*0.01)
 			end
-		else copy('/agt historico para expandir',muted,3)end
+		else copy(keybinds:hudLabel('hudcursor')..': cursor / clique para expandir',muted,3)end
 	end
 	if modules.Obs and obsView.connected then
 		rule();pair('OBS',obsView.label,obsView.active and good or muted)
@@ -2297,6 +2364,7 @@ local function drawModHud()
 	end
 	local x,y=hudUI.anchor(sw,sh,cardWidth,total,bottom,margin)
 	hudUI.bounds={x=x,y=y,w=cardWidth,h=total,bottom=bottom,margin=margin}
+	hudUI.hits.header={x=x,y=y,w=cardWidth,h=math.min(total,math.max(cardRow,titleHeight)+inset+5)}
 	local left,right=x+inset,x+cardWidth-inset
 	local cursor=y+inset
 	local function rounded(bx,by,bw,bh,r,color)
@@ -2327,6 +2395,9 @@ local function drawModHud()
 		elseif step.kind=='rule' then
 			renderDrawBox(left,cursor+math.floor(step.height/2),cardInner,1,0x305C6D7C)
 		elseif step.kind=='text' then text(data[1],left,cursor,data[2])
+		elseif step.kind=='history' then
+			text(fit(data[1],cardInner),left,cursor,accent)
+			hudUI.hits.history={x=left,y=cursor,w=cardInner,h=cardRow}
 		elseif step.kind=='name' then
 			local idWidth=data[2] and measure(data[2])+columnGap or 0
 			titleText(data[1],left,cursor,cardInner-idWidth,white)
@@ -2359,6 +2430,7 @@ local function drawModHud()
 			local config='/agt config';local w=measure(config)
 			text(fit(keybinds:hudLabel('report'):gsub('Num','N'):gsub(' / ','/')..'  Ultimo RPT',cardInner-w-columnGap),left,cursor,muted)
 			text(config,right-w,cursor,accent)
+			hudUI.hits.config={x=right-w,y=cursor,w=w,h=cardRow}
 		end
 		cursor=cursor+step.height
 	end
@@ -2387,7 +2459,7 @@ function main()
 	Register_CMD()
 	updater.canReload=function()
 		return not eventPrint.busy and not eventPrint.state and #eventPrint.jobs==0 and #eventPrint.pending==0
-			and watchedPlayerId==nil and not hudUI.editor.v and not voice.record and not voice.upload and not voice.download and not voice.playing
+			and watchedPlayerId==nil and not hudUI.cursor and not hudUI.editor.v and not voice.record and not voice.upload and not voice.download and not voice.playing
 			and not printShare.capturing and not printShare.upload and not forum.active and not forum.network and not gradeCF.active
 	end
 	if AdminGTLoader and not AdminGTLoader.healthy() then error("Falha ao confirmar versao no loader.ini") end
@@ -2416,7 +2488,7 @@ function main()
 
 		local connected = isSampAvailable()
 		local voiceEnabled = connected and modEnabled and modules.Voice
-		local canUseF11 = connected and modEnabled and voiceFocused and not hudUI.editor.v and not main_window_state.v and not cf.window.v and not forum:isOpen() and not agenda:isOpen()
+		local canUseF11 = connected and modEnabled and voiceFocused and not hudUI.cursor and not hudUI.editor.v and not main_window_state.v and not cf.window.v and not forum:isOpen() and not agenda:isOpen()
 			and not printShare.viewer.v and not printShare.cursor and not eventPrint.busy and not printShare.capturing
 			and not interfaceInputActive(sampIsChatInputActive) and not interfaceInputActive(sampIsDialogActive)
 			and not interfaceInputActive(isSampfuncsConsoleActive) and not interfaceInputActive(isPauseMenuActive)
@@ -2437,8 +2509,8 @@ function main()
 		end
 		local showPrint = connected and modEnabled and modules.PrintShare and not printShare.capturing and not eventPrint.hideHud
 			and (printShare.viewer.v or #printShare.notice > 0)
-		var_0_3.Process = hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or showPrint or (agenda.enabled and agenda.window.v and not eventPrint.hideHud and not printShare.capturing)
-		var_0_3.ShowCursor = hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or (showPrint and (printShare.cursor or printShare.viewer.v)) or false
+		var_0_3.Process = hudUI.cursor or hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or showPrint or (agenda.enabled and agenda.window.v and not eventPrint.hideHud and not printShare.capturing)
+		var_0_3.ShowCursor = hudUI.cursor or hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or (showPrint and (printShare.cursor or printShare.viewer.v)) or false
 		var_0_3.DisableInput = not var_0_3.ShowCursor
 		_, ID = sampGetPlayerIdByCharHandle(PLAYER_PED)
 		cf.localId = ID
@@ -2460,6 +2532,7 @@ function var_0_3.OnDrawFrame()
 	forum:draw()
 	if not eventPrint.hideHud and not printShare.capturing then agenda:draw() end
 	local var_2_0, var_2_1 = getScreenResolution()
+	hudUI.drawCursor()
 	hudUI.drawEditor()
 	if printShare.connected and modEnabled and modules.PrintShare and not eventPrint.hideHud then
 		printShare:draw(var_2_0, var_2_1, printShare.cursor or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen())
