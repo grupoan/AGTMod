@@ -1,288 +1,279 @@
 {
   "schema": 1,
   "timezone": "America/Sao_Paulo",
-  "week_start": "2026-11-30",
-  "week_end": "2026-12-04",
-  "source": "https://www.gtatorcidas.net/forum/topic/128035-campeonatos-gt-calend%C3%A1rio-geral-dos-jogos-e-confrontos-3011-a-0412/",
+  "week_start": "2026-12-07",
+  "week_end": "2026-12-11",
+  "source": "Forum",
   "events": [
     {
-      "id": "20261130-2030-fjy-gdf-cf-global-8-rodada",
-      "date": "2026-11-30",
-      "time": "20:30",
-      "team_a": "FJY",
-      "team_b": "GDF",
-      "kind": "CF",
-      "competition": "CF Global - 8ª Rodada"
-    },
-    {
-      "id": "20261130-2100-rrn-eic-cf-global-9-rodada",
-      "date": "2026-11-30",
-      "time": "21:00",
-      "team_a": "RRN",
-      "team_b": "EIC",
-      "kind": "CF",
-      "competition": "CF Global - 9ª Rodada"
-    },
-    {
-      "id": "20261130-2130-tob-tutb-cf-global-9-rodada",
-      "date": "2026-11-30",
-      "time": "21:30",
-      "team_a": "TOB",
-      "team_b": "TUTB",
-      "kind": "CF",
-      "competition": "CF Global - 9ª Rodada"
-    },
-    {
-      "id": "20261130-2130-timbu-fc-revolucionarios-taca-das-favelas-quartas-de-final",
-      "date": "2026-11-30",
-      "time": "21:30",
-      "team_a": "TIMBU FC",
-      "team_b": "REVOLUCIONARIOS",
+      "id": "20261207-1920-treze-tjg-botafogo-fjb-taca-brasil-oitavas-de-finais",
+      "date": "2026-12-07",
+      "time": "19:20",
+      "team_a": "Treze(TJG)",
+      "team_b": "Botafogo(FJB)",
       "kind": "CAMP",
-      "competition": "Taça das Favelas - Quartas de Final"
+      "competition": "Taça Brasil - Oitavas de finais"
     },
     {
-      "id": "20261130-2130-tor-dgs-x5-mobile-5-rodada",
-      "date": "2026-11-30",
-      "time": "21:30",
-      "team_a": "TOR",
-      "team_b": "DGS",
-      "kind": "X5",
-      "competition": "X5 Mobile - 5ª Rodada"
-    },
-    {
-      "id": "20261130-2200-torc-tof-cf-global-8-rodada",
-      "date": "2026-11-30",
-      "time": "22:00",
-      "team_a": "TORC",
-      "team_b": "TOF",
-      "kind": "CF",
-      "competition": "CF Global - 8ª Rodada"
-    },
-    {
-      "id": "20261130-2230-toc-tec-cf-global-9-rodada",
-      "date": "2026-11-30",
-      "time": "22:30",
-      "team_a": "TOC",
-      "team_b": "TEC",
-      "kind": "CF",
-      "competition": "CF Global - 9ª Rodada"
-    },
-    {
-      "id": "20261130-2300-mv-tui-x5-pc-4-rodada",
-      "date": "2026-11-30",
-      "time": "23:00",
-      "team_a": "MV",
-      "team_b": "TUI",
-      "kind": "X5",
-      "competition": "X5 PC - 4ª Rodada"
-    },
-    {
-      "id": "20261201-2030-tjp-c12-cf-global-9-rodada",
-      "date": "2026-12-01",
-      "time": "20:30",
-      "team_a": "TJP",
-      "team_b": "C12",
-      "kind": "CF",
-      "competition": "CF Global - 9ª Rodada"
-    },
-    {
-      "id": "20261201-2100-tog-torc-cf-global-9-rodada",
-      "date": "2026-12-01",
-      "time": "21:00",
-      "team_a": "TOG",
-      "team_b": "TORC",
-      "kind": "CF",
-      "competition": "CF Global - 9ª Rodada"
-    },
-    {
-      "id": "20261201-2100-tjg-tutb-cf",
-      "date": "2026-12-01",
-      "time": "21:00",
-      "team_a": "TJG",
-      "team_b": "TUTB",
-      "kind": "CF",
-      "competition": "CF"
-    },
-    {
-      "id": "20261201-2130-pantanal-napoli-taca-das-favelas-quartas-de-final",
-      "date": "2026-12-01",
-      "time": "21:30",
-      "team_a": "PANTANAL",
-      "team_b": "NAPOLI",
+      "id": "20261207-1950-atletico-mg-tog-portuguesa-ldf-taca-brasil-oitavas-de-finais",
+      "date": "2026-12-07",
+      "time": "19:50",
+      "team_a": "Atlético-MG(TOG)",
+      "team_b": "Portuguesa(LDF)",
       "kind": "CAMP",
-      "competition": "Taça das Favelas - Quartas de Final"
+      "competition": "Taça Brasil - Oitavas de finais"
     },
     {
-      "id": "20261201-2130-tjs-tta-cf-global-9-rodada",
-      "date": "2026-12-01",
-      "time": "21:30",
-      "team_a": "TJS",
-      "team_b": "TTA",
+      "id": "20261207-2030-gdf-jgt-cf-global-10-rodada",
+      "date": "2026-12-07",
+      "time": "20:30",
+      "team_a": "GDF",
+      "team_b": "JGT",
+      "kind": "CF",
+      "competition": "CF Global - 10ª Rodada"
+    },
+    {
+      "id": "20261207-2100-tjf-cma-cf-global-9-rodada",
+      "date": "2026-12-07",
+      "time": "21:00",
+      "team_a": "TJF",
+      "team_b": "CMA",
       "kind": "CF",
       "competition": "CF Global - 9ª Rodada"
     },
     {
-      "id": "20261201-2130-tti-tga-x5-mobile-5-rodada",
-      "date": "2026-12-01",
+      "id": "20261207-2130-tti-toc-cf-global-8-rodada",
+      "date": "2026-12-07",
       "time": "21:30",
       "team_a": "TTI",
-      "team_b": "TGA",
-      "kind": "X5",
-      "competition": "X5 Mobile - 5ª Rodada"
+      "team_b": "TOC",
+      "kind": "CF",
+      "competition": "CF Global - 8ª Rodada"
     },
     {
-      "id": "20261201-2200-tor-jgt-cf-global-4-rodada",
-      "date": "2026-12-01",
+      "id": "20261207-2200-c12-tjs-cf-global-10-rodada",
+      "date": "2026-12-07",
       "time": "22:00",
-      "team_a": "TOR",
-      "team_b": "JGT",
-      "kind": "CF",
-      "competition": "CF Global - 4ª Rodada"
-    },
-    {
-      "id": "20261201-2230-dgs-rrn-cf-global-8-rodada",
-      "date": "2026-12-01",
-      "time": "22:30",
-      "team_a": "DGS",
-      "team_b": "RRN",
-      "kind": "CF",
-      "competition": "CF Global - 8ª Rodada"
-    },
-    {
-      "id": "20261201-2230-toga-tjf-x5-mobile-5-rodada",
-      "date": "2026-12-01",
-      "time": "22:30",
-      "team_a": "TOGA",
-      "team_b": "TJF",
-      "kind": "X5",
-      "competition": "X5 Mobile - 5ª Rodada"
-    },
-    {
-      "id": "20261201-2300-mv-tob-x5-pc-7-rodada",
-      "date": "2026-12-01",
-      "time": "23:00",
-      "team_a": "MV",
-      "team_b": "TOB",
-      "kind": "X5",
-      "competition": "X5 PC - 7ª Rodada"
-    },
-    {
-      "id": "20261202-2100-tutb-tfb-cf-global-8-rodada",
-      "date": "2026-12-02",
-      "time": "21:00",
-      "team_a": "TUTB",
-      "team_b": "TFB",
-      "kind": "CF",
-      "competition": "CF Global - 8ª Rodada"
-    },
-    {
-      "id": "20261202-2130-trafico-paulinia-taca-das-favelas-quartas-de-final",
-      "date": "2026-12-02",
-      "time": "21:30",
-      "team_a": "TRÁFICO",
-      "team_b": "PAULÍNIA",
-      "kind": "CAMP",
-      "competition": "Taça das Favelas - Quartas de Final"
-    },
-    {
-      "id": "20261202-2130-tga-jgt-cf-global-8-rodada",
-      "date": "2026-12-02",
-      "time": "21:30",
-      "team_a": "TGA",
-      "team_b": "JGT",
-      "kind": "CF",
-      "competition": "CF Global - 8ª Rodada"
-    },
-    {
-      "id": "20261202-2200-tta-tjp-cf-global-8-rodada",
-      "date": "2026-12-02",
-      "time": "22:00",
-      "team_a": "TTA",
-      "team_b": "TJP",
-      "kind": "CF",
-      "competition": "CF Global - 8ª Rodada"
-    },
-    {
-      "id": "20261202-2230-tec-tjs-cf-global-8-rodada",
-      "date": "2026-12-02",
-      "time": "22:30",
-      "team_a": "TEC",
+      "team_a": "C12",
       "team_b": "TJS",
       "kind": "CF",
+      "competition": "CF Global - 10ª Rodada"
+    },
+    {
+      "id": "20261207-2230-mv-tor-cf-global-5-rodada",
+      "date": "2026-12-07",
+      "time": "22:30",
+      "team_a": "MV",
+      "team_b": "TOR",
+      "kind": "CF",
+      "competition": "CF Global - 5ª Rodada"
+    },
+    {
+      "id": "20261207-2300-tti-luis-pasm-drtg-tjs-venni-upc-disputa-3-e-4-lugar-camp-x1-mobile-2026",
+      "date": "2026-12-07",
+      "time": "23:00",
+      "team_a": "[TTI]Luis.PASm[DRTG]",
+      "team_b": "[TJS]VENNI[UPC]",
+      "kind": "CAMP",
+      "competition": "Disputa 3º e 4º Lugar - Camp. X1 Mobile 2026"
+    },
+    {
+      "id": "20261208-1920-abc-tga-sergipe-tec-taca-brasil-oitavas-de-finais",
+      "date": "2026-12-08",
+      "time": "19:20",
+      "team_a": "ABC(TGA)",
+      "team_b": "Sergipe(TEC)",
+      "kind": "CAMP",
+      "competition": "Taça Brasil - Oitavas de Finais"
+    },
+    {
+      "id": "20261208-2030-dgs-tob-cf-global-10-rodada",
+      "date": "2026-12-08",
+      "time": "20:30",
+      "team_a": "DGS",
+      "team_b": "TOB",
+      "kind": "CF",
+      "competition": "CF Global - 10ª Rodada"
+    },
+    {
+      "id": "20261208-2100-eic-mv-cf-global-8-rodada",
+      "date": "2026-12-08",
+      "time": "21:00",
+      "team_a": "EIC",
+      "team_b": "MV",
+      "kind": "CF",
       "competition": "CF Global - 8ª Rodada"
     },
     {
-      "id": "20261203-2030-jgt-fjy-cf-global-9-rodada",
-      "date": "2026-12-03",
-      "time": "20:30",
-      "team_a": "JGT",
-      "team_b": "FJY",
+      "id": "20261208-2130-tof-tti-cf-global-9-rodada",
+      "date": "2026-12-08",
+      "time": "21:30",
+      "team_a": "TOF",
+      "team_b": "TTI",
       "kind": "CF",
       "competition": "CF Global - 9ª Rodada"
     },
     {
-      "id": "20261203-2100-tjs-tti-cf-global-7-rodada",
-      "date": "2026-12-03",
-      "time": "21:00",
-      "team_a": "TJS",
-      "team_b": "TTI",
+      "id": "20261208-2120-cruzeiro-cma-paysandu-tutb-taca-brasil-oitavas-de-finais",
+      "date": "2026-12-08",
+      "time": "21:20",
+      "team_a": "Cruzeiro(CMA)",
+      "team_b": "Paysandu(TUTB)",
+      "kind": "CAMP",
+      "competition": "Taça Brasil - Oitavas de Finais"
+    },
+    {
+      "id": "20261208-2200-tfb-tor-cf-global-7-rodada",
+      "date": "2026-12-08",
+      "time": "22:00",
+      "team_a": "TFB",
+      "team_b": "TOR",
       "kind": "CF",
       "competition": "CF Global - 7ª Rodada"
     },
     {
-      "id": "20261203-2130-jd-veronia-os-nojentos-fc-taca-das-favelas-quartas-de-final",
-      "date": "2026-12-03",
-      "time": "21:30",
-      "team_a": "JD. VERONIA",
-      "team_b": "OS NOJENTOS FC",
-      "kind": "CAMP",
-      "competition": "Taça das Favelas - Quartas de Final"
-    },
-    {
-      "id": "20261203-2130-tor-rrn-cf-global-6-rodada",
-      "date": "2026-12-03",
-      "time": "21:30",
-      "team_a": "TOR",
-      "team_b": "RRN",
-      "kind": "CF",
-      "competition": "CF Global - 6ª Rodada"
-    },
-    {
-      "id": "20261203-2130-tga-tui-cf",
-      "date": "2026-12-03",
-      "time": "21:30",
-      "team_a": "TGA",
-      "team_b": "TUI",
-      "kind": "CF",
-      "competition": "CF"
-    },
-    {
-      "id": "20261203-2200-c12-tjf-cf-global-8-rodada",
-      "date": "2026-12-03",
-      "time": "22:00",
-      "team_a": "C12",
-      "team_b": "TJF",
-      "kind": "CF",
-      "competition": "CF Global - 8ª Rodada"
-    },
-    {
-      "id": "20261203-2230-cma-fjb-cf-global-8-rodada",
-      "date": "2026-12-03",
+      "id": "20261208-2230-tta-toc-cf-global-10-rodada",
+      "date": "2026-12-08",
       "time": "22:30",
-      "team_a": "CMA",
-      "team_b": "FJB",
+      "team_a": "TTA",
+      "team_b": "TOC",
       "kind": "CF",
-      "competition": "CF Global - 8ª Rodada"
+      "competition": "CF Global - 10ª Rodada"
     },
     {
-      "id": "20261203-2300-mv-tjf-x5-pc-6-rodada",
-      "date": "2026-12-03",
-      "time": "23:00",
-      "team_a": "MV",
+      "id": "20261209-1930-confianca-tta-crb-tocv-taca-brasil-oitavas-de-finais",
+      "date": "2026-12-09",
+      "time": "19:30",
+      "team_a": "Confiança(TTA)",
+      "team_b": "CRB(TOCV)",
+      "kind": "CAMP",
+      "competition": "Taça Brasil - Oitavas de Finais"
+    },
+    {
+      "id": "20261209-2030-tor-tjp-disputa-3-e-4-lugar-camp-briga-de-rua",
+      "date": "2026-12-09",
+      "time": "20:30",
+      "team_a": "TOR",
+      "team_b": "TJP",
+      "kind": "CAMP",
+      "competition": "Disputa 3º e 4º Lugar - Camp. Briga de Rua"
+    },
+    {
+      "id": "20261209-2100-tfb-dgs-cf-global-9-rodada",
+      "date": "2026-12-09",
+      "time": "21:00",
+      "team_a": "TFB",
+      "team_b": "DGS",
+      "kind": "CF",
+      "competition": "CF Global - 9ª Rodada"
+    },
+    {
+      "id": "20261209-2130-tti-tog-cf-global-10-rodada",
+      "date": "2026-12-09",
+      "time": "21:30",
+      "team_a": "TTI",
+      "team_b": "TOG",
+      "kind": "CF",
+      "competition": "CF Global - 10ª Rodada"
+    },
+    {
+      "id": "20261209-2200-toc-jgt-final-camp-briga-de-rua",
+      "date": "2026-12-09",
+      "time": "22:00",
+      "team_a": "TOC",
+      "team_b": "JGT",
+      "kind": "CAMP",
+      "competition": "FINAL - Camp. Briga de Rua"
+    },
+    {
+      "id": "20261209-2230-fjb-tjf-cf-global-10-rodada",
+      "date": "2026-12-09",
+      "time": "22:30",
+      "team_a": "FJB",
       "team_b": "TJF",
-      "kind": "X5",
-      "competition": "X5 PC - 6ª Rodada"
+      "kind": "CF",
+      "competition": "CF Global - 10ª Rodada"
+    },
+    {
+      "id": "20261209-2300-tor-toga-final-camp-x5-mobile-2026",
+      "date": "2026-12-09",
+      "time": "23:00",
+      "team_a": "TOR",
+      "team_b": "TOGA",
+      "kind": "CAMP",
+      "competition": "Final - Camp. X5 Mobile 2026"
+    },
+    {
+      "id": "20261210-1920-flamengo-tjf-coritiba-dgs-taca-brasil-oitavas-de-finais",
+      "date": "2026-12-10",
+      "time": "19:20",
+      "team_a": "Flamengo(TJF)",
+      "team_b": "Coritiba(DGS)",
+      "kind": "CAMP",
+      "competition": "Taça Brasil - Oitavas de Finais"
+    },
+    {
+      "id": "20261210-1950-sao-paulo-tti-fortaleza-jgt-taca-brasil-oitavas-de-finais",
+      "date": "2026-12-10",
+      "time": "19:50",
+      "team_a": "São Paulo(TTI)",
+      "team_b": "Fortaleza(JGT)",
+      "kind": "CAMP",
+      "competition": "Taça Brasil - Oitavas de Finais"
+    },
+    {
+      "id": "20261210-2030-mv-tga-cf-global-9-rodada",
+      "date": "2026-12-10",
+      "time": "20:30",
+      "team_a": "MV",
+      "team_b": "TGA",
+      "kind": "CF",
+      "competition": "CF Global - 9ª Rodada"
+    },
+    {
+      "id": "20261210-2100-tutb-tocv-cf-global-10-rodada",
+      "date": "2026-12-10",
+      "time": "21:00",
+      "team_a": "TUTB",
+      "team_b": "TOCV",
+      "kind": "CF",
+      "competition": "CF Global - 10ª Rodada"
+    },
+    {
+      "id": "20261210-2130-cma-tjp-cf-global-10-rodada",
+      "date": "2026-12-10",
+      "time": "21:30",
+      "team_a": "CMA",
+      "team_b": "TJP",
+      "kind": "CF",
+      "competition": "CF Global - 10ª Rodada"
+    },
+    {
+      "id": "20261210-2200-toc-tog-tob-torc-final-camp-cf-aliadas-2026",
+      "date": "2026-12-10",
+      "time": "22:00",
+      "team_a": "TOC + TOG",
+      "team_b": "TOB + TORC",
+      "kind": "CAMP",
+      "competition": "Final - Camp. CF Aliadas 2026"
+    },
+    {
+      "id": "20261210-2230-tec-tof-cf-global-10-rodada",
+      "date": "2026-12-10",
+      "time": "22:30",
+      "team_a": "TEC",
+      "team_b": "TOF",
+      "kind": "CF",
+      "competition": "CF Global - 10ª Rodada"
+    },
+    {
+      "id": "20261210-2300-ba-rnz-sexoydroga-rnzpre-h-the-king-tor-kayke-89-bds-kayke-l-presidente-final-camp-x1-mobile-2026",
+      "date": "2026-12-10",
+      "time": "23:00",
+      "team_a": "[BA]Rnz.SEXOyDROGA @RnzPRE$H | The King",
+      "team_b": "[TOR]Kayke.89[BDS] @KAYKE l PRESIDENTE",
+      "kind": "CAMP",
+      "competition": "FINAL - Camp. X1 Mobile 2026"
     }
   ]
 }

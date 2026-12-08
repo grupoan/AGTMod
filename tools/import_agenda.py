@@ -15,10 +15,11 @@ def convert(text,monday,source):
         if line.upper()=='VAGO':
             if day is None:raise ValueError('VAGO sem dia.')
             continue
-        match=re.fullmatch(r'(\d{2}:\d{2})\s*-\s*(.+?)\s+[xX]\s+(.+?)\s*\|\s*(.+)',line)
+        match=re.fullmatch(r'(\d{2}:\d{2})\s*-\s*(.+?)\s+(?:[xX]|vs\.?)\s+(.+?)\s*\|\s*(.+)',line,re.IGNORECASE)
         if not match or day is None:raise ValueError('Linha nao reconhecida: '+line)
         time,a,b,competition=match.groups();dt.time.fromisoformat(time)
-        kind='CF'if competition.startswith('CF')else'X5'if competition.startswith('X5')else'CAMP'
+        competition=competition.strip().strip('()').strip()
+        kind='CF' if competition.startswith('CF') else 'X5' if competition.startswith('X5') else 'CAMP'
         date=base+dt.timedelta(days=day)
         slug=re.sub('[^a-z0-9]+','-',plain(a+'-'+b+'-'+competition).lower()).strip('-')
         ident=date.strftime('%Y%m%d')+'-'+time.replace(':','')+'-'+slug
