@@ -22,7 +22,7 @@ def convert(text,monday,source):
         kind='CF' if competition.startswith('CF') else 'X5' if competition.startswith('X5') else 'CAMP'
         date=base+dt.timedelta(days=day)
         slug=re.sub('[^a-z0-9]+','-',plain(a+'-'+b+'-'+competition).lower()).strip('-')
-        ident=date.strftime('%Y%m%d')+'-'+time.replace(':','')+'-'+slug
+        ident = f"{date:%Y%m%d}-{time.replace(':', '')}-{len(events)+1}"
         if ident in seen:raise ValueError('Confronto duplicado: '+line)
         seen.add(ident)
         events.append({'id':ident,'date':date.isoformat(),'time':time,'team_a':a.strip(),'team_b':b.strip(),'kind':kind,'competition':competition.strip()})
