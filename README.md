@@ -81,3 +81,5 @@ Use `/agt modo cbf` para o painel de arbitragem e `/agt modo admin` para voltar.
 Dois amarelos ou vermelho anunciam a expulsão e enviam `/spawn ID jogador expulso`, com espaçamento entre os comandos e nova conferência do nick. O botão LOG mostra os registros diários em `%LOCALAPPDATA%\AdminGT\CBF`, junto da partida salva. Filas de expulsão interrompidas precisam de retomada explícita após conferir o servidor. `/agt cf` mostra/oculta a agenda; X permite clicar e arrastar tanto a agenda quanto a HUD principal.
 
 Detalhes e atalhos: [atualização 3.1.0](docs/update-3.1.0.md).
+
+Na 3.1.1, o botao **Encerrar jogo** (ou `/agt cbf encerrar`) confirma e anuncia o placar final, preserva o resultado e os cartoes no LOG e marca a partida como encerrada. Definir os times inicia outra partida. Expulsoes pendentes devem ser concluidas ou canceladas antes de encerrar.

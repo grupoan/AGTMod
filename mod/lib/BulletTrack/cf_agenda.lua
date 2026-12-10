@@ -241,7 +241,7 @@ end
 local Referee={};Referee.__index=Referee
 local CBF_DIALOG=23818
 local refereeActions={teams=true,score=true,city=true,ball_here=true,ball_middle=true,
- pi_a=true,pi_b=true,yellow=true,red=true,warning=true,goal_a=true,goal_b=true,log=true,resume=true,dropPending=true}
+ pi_a=true,pi_b=true,yellow=true,red=true,warning=true,goal_a=true,goal_b=true,finish=true,log=true,resume=true,dropPending=true}
 local function refereeText(value,limit)
  if type(value)~='string' or value:find('[%c/\\{}|]')then return nil end
  value=value:match('^%s*(.-)%s*$'):gsub('%s+',' ')
@@ -272,7 +272,7 @@ function Agenda.newReferee(options)
   pollDialog=options.pollDialog or function()return sampHasDialogRespond(CBF_DIALOG)end,
   dialogId=options.dialogId or function()return sampIsDialogActive()and sampGetCurrentDialogId()or nil end,
   clock=options.clock or Codec.tick,now=options.now or os.time,
-  logWindow=options.ui.ImBool(false),rows={},state={teamA='',teamB='',scoreA=0,scoreB=0,city='ls',match='',sequence=0},
+  logWindow=options.ui.ImBool(false),rows={},state={teamA='',teamB='',scoreA=0,scoreB=0,city='ls',match='',sequence=0,finished='0',endedAt=''},
   status='Defina as torcidas para iniciar.'},Referee)
 end
 function Referee:notice(text)self.status=text;self.message(text);return false end
@@ -289,6 +289,7 @@ function Referee:init()
   self.state.scoreA,self.state.scoreB=refereeScore(data.scoreA)or 0,refereeScore(data.scoreB)or 0
   self.state.city=(data.city=='sf'or data.city=='lv')and data.city or'ls'
   self.state.match=tostring(data.match or''):sub(1,80)
+  self.state.finished=data.finished=='1'and'1'or'0';self.state.endedAt=tostring(data.endedAt or''):sub(1,32)
   local seq=tonumber(data.sequence)or 0
   if seq~=seq or math.abs(seq)==math.huge then seq=0 end
   self.state.sequence=math.max(0,math.min(999999999,math.floor(seq)))
@@ -300,7 +301,7 @@ function Referee:init()
   if self.state.expulsion1~=''then self.queueHeld=true;self.status='Expulsao pendente. Confira o LOG e use Retomar expulsao; nenhum reenvio automatico.'end
   if self.queueHeld then self.status='Expulsao pendente. Confira o LOG e use Retomar expulsao; nenhum reenvio automatico.'
   elseif data.pending and data.pending~=''then self.status='Acao anterior sem conclusao local. Confira o placar e o LOG antes de repetir.'
-  else self.status=self.state.teamA~=''and'Partida local restaurada.'or self.status end
+  else self.status=self.state.finished=='1'and'Jogo encerrado. Resultado preservado; defina os times para uma nova partida.'or self.state.teamA~=''and'Partida local restaurada.'or self.status end
  end
  if self.initialRows then self.rows=self.initialRows
  else
@@ -321,7 +322,7 @@ function Referee:logPath()return self.root..'\\CBF-'..os.date('%Y-%m-%d',self.no
 function Referee:_record(stage,kind,command,candidate,detail)
  local row={at=os.date('%d/%m/%Y %H:%M:%S',self.now()),stage=stage,kind=kind,command=command or'',
   match=candidate.match or'',teamA=candidate.teamA,teamB=candidate.teamB,
-  scoreA=tostring(candidate.scoreA),scoreB=tostring(candidate.scoreB),sequence=tostring(candidate.sequence),detail=detail or''}
+  scoreA=tostring(candidate.scoreA),scoreB=tostring(candidate.scoreB),sequence=tostring(candidate.sequence),detail=detail or'',finished=candidate.finished or'0',endedAt=candidate.endedAt or''}
  local ok,written=pcall(self.append,self:logPath(),row)
  if not ok or not written then return false end
  if stage~='PREPARADO'then
@@ -333,13 +334,19 @@ function Referee:_save(state)
  local ok,saved=pcall(self.store,self.statePath,state);return ok and saved and true or false
 end
 function Referee:configured()return self.state.teamA~=''and self.state.teamB~=''end
+function Referee:active()return self:configured()and self.state.finished~='1'end
 function Referee:commit(kind,command,changes,detail)
  if not self.canUse()then return self:notice('Ative o modo CBF e conecte ao servidor antes de usar esta acao.')end
  if not self:init()then return false end
+ if kind=='ENCERRAMENTO'and self.state.expulsion1 and self.state.expulsion1~=''then return self:notice('Conclua ou cancele a expulsao pendente antes de encerrar o jogo.')end
+ if self.state.finished=='1'and kind~='TIMES'and kind~='BOLA'and kind~='ESTADIO'then return self:notice('O jogo ja foi encerrado. Defina os times para iniciar outra partida.')end
  if command and(#command>127 or command:find('[\r\n]'))then return self:notice('Comando longo demais. Use siglas menores para as torcidas.')end
  if command and self.lastCommand==command and Codec.elapsed(self.clock(),self.lastCommandAt)<500 then return false end
  local old=refereeCopy(self.state);local nextState=refereeCopy(old)
- if kind=='TIMES'then for key in pairs(nextState)do if key:match('^yellow_')or key:match('^expelled_')then nextState[key]=nil end end end
+ if kind=='TIMES'then
+  for key in pairs(nextState)do if key:match('^yellow_')or key:match('^expelled_')then nextState[key]=nil end end
+  nextState.finished='0';nextState.endedAt=''
+ end
  for key,value in pairs(changes or{})do nextState[key]=value end
  nextState.sequence=old.sequence+1;nextState.pending=command or kind
  if not self:_record('PREPARADO',kind,command,nextState,detail)then return self:notice('LOG indisponivel. Nenhum comando foi enviado.')end
@@ -359,6 +366,7 @@ function Referee:commit(kind,command,changes,detail)
  nextState.pending='';self.state=nextState;self.dirty=not self:_save(nextState)
  local recorded=self:_record(command and'ENVIADO'or'SALVO',kind,command,nextState,detail)
  self.status=command and'Comando enviado; confira o retorno do servidor.'or'Partida local atualizada.'
+ if kind=='ENCERRAMENTO'then self.status='Jogo encerrado. Placar e cartoes preservados no LOG. Defina os times para uma nova partida.'end
  if self.dirty or not recorded then self.status=self.status..' Falha ao concluir a gravacao local; confira o LOG.'end
  self.message(self.status);return true
 end
@@ -370,6 +378,7 @@ function Referee:request(action)
  if not refereeActions[action]or self:busy()then return false end
  if self.state.expulsion1 and self.state.expulsion1~=''and action~='resume'and action~='dropPending'and action~='log'then return self:notice('Conclua a expulsao pendente antes de outra acao.')end
  if not self.canUse()then return self:notice('Esta acao esta disponivel no modo CBF.')end
+ if self.state.finished=='1'and action~='teams'and action~='log'and action~='city'and action~='ball_here'and action~='ball_middle'then return self:notice('O jogo ja foi encerrado. Defina os times para iniciar outra partida.')end
  self.pendingAction=action;return true
 end
 function Referee:show(stage,context,caption,text,style)
@@ -406,6 +415,12 @@ function Referee:commandFor(context)
 end
 function Referee:start(action)
  if action=='log'then self.logWindow.v=not self.logWindow.v;return end
+ if action=='finish'then
+  if not self:active()then self:notice('Nenhuma partida em andamento.');return end
+  self:show('finish',{match=self.state.match,scoreA=self.state.scoreA,scoreB=self.state.scoreB},'CBF | Encerrar jogo',
+   self.state.teamA..' ['..self.state.scoreA..']X['..self.state.scoreB..'] '..self.state.teamB..'\n\nEncerrar a partida e anunciar o placar final no /asaycbf?\nO resultado e os cartoes permanecem no LOG.',0)
+  return
+ end
  if action=='resume'or action=='dropPending'then
   if not self.state.expulsion1 or self.state.expulsion1==''then self:notice('Nenhuma expulsao pendente.');return end
   self:show(action,{},'CBF | Expulsao pendente',action=='resume'and('Confira se o cartao foi aplicado no servidor.\nRetomar os comandos restantes?\n'..self.state.expulsion1..'\n'..self.state.expulsion2)or'Cancelar os comandos restantes? O cartao permanece no historico.',0);return
@@ -430,7 +445,11 @@ function Referee:start(action)
 end
 function Referee:respond(dialog,list,input)
  local context=dialog.context
- if dialog.stage=='resume'then self.queueHeld=false;self.lastCommandAt=self.clock();return
+ if dialog.stage=='finish'then
+  if not self:active()or context.match~=self.state.match or context.scoreA~=self.state.scoreA or context.scoreB~=self.state.scoreB then self:notice('Os dados da partida mudaram. Confira e confirme o encerramento novamente.');return end
+  local command=string.format('/asaycbf FIM DE JOGO. PLACAR %s [%d]X[%d] %s',self.state.teamA,self.state.scoreA,self.state.scoreB,self.state.teamB)
+  self:commit('ENCERRAMENTO',command,{finished='1',endedAt=os.date('%d/%m/%Y %H:%M:%S',self.now())})
+ elseif dialog.stage=='resume'then self.queueHeld=false;self.lastCommandAt=self.clock();return
  elseif dialog.stage=='dropPending'then self:clearExpulsion('Cancelado pelo arbitro.');return
  elseif dialog.stage=='teamA'then
   local team=refereeText(input)

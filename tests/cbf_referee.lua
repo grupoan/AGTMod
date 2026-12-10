@@ -129,4 +129,33 @@ check(#env.sent==count+2,'Resume sends only the unsent follow-up commands')
 local empty,emptyEnv=create()
 card(empty,emptyEnv,'warning',10)
 check(emptyEnv.sent[1]=='/cb ADVERTENCIA Jogador_10','A warning needs only an ID, even before team setup')
+teams(r,env,'TOR','JGT');begin(r,env,'score');reply(r,env,'2 1');card(r,env,'yellow',10,0)
+local cardSnapshot={};for key,value in pairs(r.state)do if key:match('^yellow_')then cardSnapshot[key]=value end end
+count=#env.sent;begin(r,env,'finish')
+check(r.dialog.stage=='finish'and #env.sent==count,'Ending waits for explicit confirmation')
+reply(r,env,'',0,0)
+check(r:active()and #env.sent==count,'Cancel keeps the current match running')
+begin(r,env,'finish');env.failSend=true;reply(r,env)
+check(r:active()and #env.sent==count,'A failed final announcement does not mark the match finished')
+env.failSend=false;begin(r,env,'finish');reply(r,env)
+check(r.state.finished=='1'and not r:active(),'Confirming ends the local match')
+check(env.sent[#env.sent]=='/asaycbf FIM DE JOGO. PLACAR TOR [2]X[1] JGT','Ending announces both names and final score')
+check(r.state.scoreA==2 and r.state.scoreB==1 and r.state.endedAt~='','Final result and timestamp are preserved')
+for key,value in pairs(cardSnapshot)do check(r.state[key]==value,'Ending preserves card history')end
+count=#env.sent
+for _,action in ipairs{'finish','goal_a','goal_b','yellow','red','warning','score','pi_a','pi_b'}do
+ check(not r:request(action),'Finished match rejects '..action)
+end
+check(#env.sent==count,'Finished match cannot produce another match command')
+r,env=create(env)
+check(r.state.finished=='1'and not r:active(),'Finished status survives reloading')
+check(not r:commit('GOL','/asaycbf invalid',{scoreA=3}),'Direct late actions also respect the finished state')
+check(r.state.scoreA==2 and #env.sent==count,'A late action cannot change the final result')
+teams(r,env,'NOVO A','NOVO B')
+check(r:active()and r.state.finished=='0'and r.state.scoreA==0 and r.state.scoreB==0,'Defining new teams starts a fresh match')
+for key in pairs(r.state)do check(not key:match('^yellow_')and not key:match('^expelled_'),'A fresh match clears prior cards')end
+card(r,env,'red',10,0)
+check(not r:request('finish'),'An expulsion queue must be resolved before ending')
+drain(r,env);begin(r,env,'finish');r.state.scoreA=1;count=#env.sent;reply(r,env)
+check(r:active()and #env.sent==count,'Changing the score invalidates an old ending confirmation')
 return 'CBF refereeing passed '..checks..' checks'

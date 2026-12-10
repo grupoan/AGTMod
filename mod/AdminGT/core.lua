@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(71)
-script_version("3.1.0")
+script_version_number(72)
+script_version("3.1.1")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -2349,13 +2349,13 @@ local function drawModHud()
 	if hudUI.settings.Mode=='cbf' then
 		local match=referee.state
 		push('header',{},math.max(cardRow,titleHeight)+5);rule()
-		copy('ARBITRAGEM',muted)
+		copy(match.finished=='1'and'JOGO ENCERRADO'or'ARBITRAGEM',match.finished=='1'and warn or muted)
 		local half=math.floor((cardInner-columnGap)/2)
 		local a=wrap(match.teamA~=''and match.teamA or'Torcida A',half,2)
 		local b=wrap(match.teamB~=''and match.teamB or'Torcida B',half,2)
 		push('cbfteams',{a,b},math.max(#a,#b)*cardRow)
 		push('cbfscore',{tostring(match.scoreA)..'   x   '..tostring(match.scoreB)},math.max(cardRow,titleHeight)+6)
-		local configured=referee:configured()
+		local configured=referee:active()
 		local pending=match.expulsion1 and match.expulsion1~=''
 		local available=not referee:busy()and not pending
 		local function buttons(items)
@@ -2367,7 +2367,8 @@ local function drawModHud()
 		buttons({{'PI / '..(match.teamA~=''and match.teamA or'A'),'pi_a',white,configured and available},{'PI / '..(match.teamB~=''and match.teamB or'B'),'pi_b',white,configured and available}})
 		buttons({{'Amarelo','yellow',warn,configured and available},{'Vermelho','red',bad,configured and available}})
 		buttons({{'Gol / '..(match.teamA~=''and match.teamA or'A'),'goal_a',good,configured and available},{'Gol / '..(match.teamB~=''and match.teamB or'B'),'goal_b',good,configured and available}})
-		buttons({{'Advertencia','warning',warn,available},{'Corrigir placar','score',muted,configured and available}})
+		buttons({{'Advertencia','warning',warn,available and match.finished~='1'},{'Corrigir placar','score',muted,configured and available}})
+		buttons({{'Encerrar jogo','finish',bad,configured and available}})
 		if pending then
 			copy('EXPULSAO '..(referee.queueHeld and'PAUSADA'or'EM ENVIO'),warn)
 			if referee.queueHeld then buttons({{'Retomar expulsao','resume',warn,true},{'Cancelar fila','dropPending',muted,true}})end
@@ -2502,7 +2503,7 @@ local function drawModHud()
 			local w=type(renderGetFontDrawTextLength)=='function'and renderGetFontDrawTextLength(hudTitleFont,data[1])or measure(data[1])
 			titleText(data[1],left+math.max(0,(cardInner-w)/2),cursor,cardInner,white)
 		elseif step.kind=='cbfbuttons' then
-			local cell=math.floor((cardInner-columnGap)/2)
+			local cell=#data==1 and cardInner or math.floor((cardInner-columnGap)/2)
 			for index,button in ipairs(data)do
 				local bx=left+(index-1)*(cell+columnGap)
 				rounded(bx,cursor-1,cell,cardRow+3,4,button[4]and 0xFF2B3946 or 0xFF222A33)
@@ -2972,6 +2973,7 @@ function Register_CMD()
 		end
 		if args:lower()=='modo admin'or args:lower()=='modo cbf'then hudUI.setMode(args:lower():sub(6));return end
 		if args:lower()=='cbf log'and hudUI.settings.Mode=='cbf'then referee:request('log');return end
+		if args:lower()=='cbf encerrar'and hudUI.settings.Mode=='cbf'then referee:request('finish');return end
 		if rptFilter.command(args) then return end
 		if args:lower()=="modotiro" then
 			setShootingMode(not shootingMode)
