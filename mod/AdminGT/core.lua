@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(72)
-script_version("3.1.1")
+script_version_number(73)
+script_version("3.1.2")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -1466,6 +1466,7 @@ function hudUI.setMode(mode)
 	hudUI.closeCursor(true);hudUI.cancelEdit();referee:cancel();referee.logWindow.v=false
 	pendingTargets={};lastObservationCommand=nil;countdown=nil;vidaConfirm=nil
 	if referee.state.expulsion1 and referee.state.expulsion1~=''then referee.queueHeld=true end
+	if referee.state.summaryPending=='1'then referee.summaryHeld=true end
 	if mode=='cbf'then
 		referee:init()
 		if privateRuntime then privateRuntime:setModEnabled(false)end
@@ -2373,6 +2374,12 @@ local function drawModHud()
 			copy('EXPULSAO '..(referee.queueHeld and'PAUSADA'or'EM ENVIO'),warn)
 			if referee.queueHeld then buttons({{'Retomar expulsao','resume',warn,true},{'Cancelar fila','dropPending',muted,true}})end
 		end
+		if match.summaryPending=='1'then
+			copy(referee.summaryHeld and'RESUMO PAUSADO'or'ENVIANDO RESUMO / 2s entre mensagens',accent,2)
+			local controls={{'Cancelar resumo','cancelSummary',muted,true}}
+			if referee.summaryHeld then table.insert(controls,1,{'Retomar resumo','summary',accent,true})end
+			buttons(controls)
+		end
 		rule()
 		local recent=referee:recent(2)
 		for _,entry in ipairs(recent)do copy(entry.at:sub(-8)..' / '..entry.kind..' / '..(entry.command~=''and entry.command or(entry.teamA..' '..entry.scoreA..' x '..entry.scoreB..' '..entry.teamB)),muted,3)end
@@ -2577,7 +2584,7 @@ function main()
 	Register_CMD()
 	updater.canReload=function()
 		return not eventPrint.busy and not eventPrint.state and #eventPrint.jobs==0 and #eventPrint.pending==0
-			and watchedPlayerId==nil and not referee:busy()and not hudUI.cursor and not hudUI.editor.v and not voice.record and not voice.upload and not voice.download and not voice.playing
+			and watchedPlayerId==nil and not referee:busy()and not(referee.state.summaryPending=='1'and not referee.summaryHeld)and not hudUI.cursor and not hudUI.editor.v and not voice.record and not voice.upload and not voice.download and not voice.playing
 			and not printShare.capturing and not printShare.upload and not forum.active and not forum.network and not gradeCF.active
 	end
 	if AdminGTLoader and not AdminGTLoader.healthy() then error("Falha ao confirmar versao no loader.ini") end
@@ -2974,6 +2981,7 @@ function Register_CMD()
 		if args:lower()=='modo admin'or args:lower()=='modo cbf'then hudUI.setMode(args:lower():sub(6));return end
 		if args:lower()=='cbf log'and hudUI.settings.Mode=='cbf'then referee:request('log');return end
 		if args:lower()=='cbf encerrar'and hudUI.settings.Mode=='cbf'then referee:request('finish');return end
+		if args:lower()=='cbf resumo'and hudUI.settings.Mode=='cbf'then referee:request('summary');return end
 		if rptFilter.command(args) then return end
 		if args:lower()=="modotiro" then
 			setShootingMode(not shootingMode)

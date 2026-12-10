@@ -241,7 +241,7 @@ end
 local Referee={};Referee.__index=Referee
 local CBF_DIALOG=23818
 local refereeActions={teams=true,score=true,city=true,ball_here=true,ball_middle=true,
- pi_a=true,pi_b=true,yellow=true,red=true,warning=true,goal_a=true,goal_b=true,finish=true,log=true,resume=true,dropPending=true}
+ pi_a=true,pi_b=true,yellow=true,red=true,warning=true,goal_a=true,goal_b=true,finish=true,summary=true,cancelSummary=true,log=true,resume=true,dropPending=true}
 local function refereeText(value,limit)
  if type(value)~='string' or value:find('[%c/\\{}|]')then return nil end
  value=value:match('^%s*(.-)%s*$'):gsub('%s+',' ')
@@ -272,7 +272,7 @@ function Agenda.newReferee(options)
   pollDialog=options.pollDialog or function()return sampHasDialogRespond(CBF_DIALOG)end,
   dialogId=options.dialogId or function()return sampIsDialogActive()and sampGetCurrentDialogId()or nil end,
   clock=options.clock or Codec.tick,now=options.now or os.time,
-  logWindow=options.ui.ImBool(false),rows={},state={teamA='',teamB='',scoreA=0,scoreB=0,city='ls',match='',sequence=0,finished='0',endedAt=''},
+  logWindow=options.ui.ImBool(false),rows={},state={teamA='',teamB='',scoreA=0,scoreB=0,city='ls',match='',sequence=0,finished='0',endedAt='',statsRevision='1',summaryPending='0',summaryIndex='0'},
   status='Defina as torcidas para iniciar.'},Referee)
 end
 function Referee:notice(text)self.status=text;self.message(text);return false end
@@ -290,6 +290,7 @@ function Referee:init()
   self.state.city=(data.city=='sf'or data.city=='lv')and data.city or'ls'
   self.state.match=tostring(data.match or''):sub(1,80)
   self.state.finished=data.finished=='1'and'1'or'0';self.state.endedAt=tostring(data.endedAt or''):sub(1,32)
+  self:restoreStats(data)
   local seq=tonumber(data.sequence)or 0
   if seq~=seq or math.abs(seq)==math.huge then seq=0 end
   self.state.sequence=math.max(0,math.min(999999999,math.floor(seq)))
@@ -303,19 +304,16 @@ function Referee:init()
   elseif data.pending and data.pending~=''then self.status='Acao anterior sem conclusao local. Confira o placar e o LOG antes de repetir.'
   else self.status=self.state.finished=='1'and'Jogo encerrado. Resultado preservado; defina os times para uma nova partida.'or self.state.teamA~=''and'Partida local restaurada.'or self.status end
  end
- if self.initialRows then self.rows=self.initialRows
- else
-  local file=io.open(self:logPath(),'rb')
-  if file then
-   local length=file:seek('end')or 0;file:seek('set',math.max(0,length-262144))
-   if length>262144 then file:read('*l')end
-   for line in file:lines()do
-    local row=Codec.unpack(line)
-    if row and row.stage~='PREPARADO'then self.rows[#self.rows+1]=row;if #self.rows>100 then table.remove(self.rows,1)end end
-   end
-   file:close()
-  end
+ local migrate=self.state.statsRevision~='1'
+ if self.initialRows then
+  self.rows=self.initialRows
+  if migrate then for _,row in ipairs(self.rows)do if row.match==self.state.match and row.stage=='ENVIADO'then self:accumulate(self.state,row.kind,row.command,row.detail)end end end
+ else self:loadRows(migrate)end
+ if migrate then
+  self:recoverCardStats();self.state.statsRevision='1'
+  self.dirty=not self:_save(self.state)
  end
+ if self.state.summaryPending=='1'then self.status='Resumo pendente; confira o LOG e use Retomar resumo.'end
  self.ready=true;return true
 end
 function Referee:logPath()return self.root..'\\CBF-'..os.date('%Y-%m-%d',self.now())..'.log'end
@@ -331,6 +329,7 @@ function Referee:_record(stage,kind,command,candidate,detail)
  return true
 end
 function Referee:_save(state)
+ if #Codec.pack(state)>65535 then return false end
  local ok,saved=pcall(self.store,self.statePath,state);return ok and saved and true or false
 end
 function Referee:configured()return self.state.teamA~=''and self.state.teamB~=''end
@@ -344,10 +343,14 @@ function Referee:commit(kind,command,changes,detail)
  if command and self.lastCommand==command and Codec.elapsed(self.clock(),self.lastCommandAt)<500 then return false end
  local old=refereeCopy(self.state);local nextState=refereeCopy(old)
  if kind=='TIMES'then
-  for key in pairs(nextState)do if key:match('^yellow_')or key:match('^expelled_')then nextState[key]=nil end end
-  nextState.finished='0';nextState.endedAt=''
+  for key in pairs(nextState)do if key:match('^yellow_')or key:match('^expelled_')or key:match('^stat_')or key:match('^name_')then nextState[key]=nil end end
+  nextState.finished='0';nextState.endedAt='';nextState.statsRevision='1';nextState.summaryPartial='0'
+  nextState.summaryPending='0';nextState.summaryIndex='0';nextState.summaryUncertain=''
+  if old.summaryPending=='1'then detail=(detail or'')..' Resumo anterior interrompido pela nova partida.'end
  end
  for key,value in pairs(changes or{})do nextState[key]=value end
+ self:accumulate(nextState,kind,command,detail)
+ if kind=='ENCERRAMENTO'then nextState.summaryPending='1';nextState.summaryIndex='1';nextState.summaryUncertain=''end
  nextState.sequence=old.sequence+1;nextState.pending=command or kind
  if not self:_record('PREPARADO',kind,command,nextState,detail)then return self:notice('LOG indisponivel. Nenhum comando foi enviado.')end
  if not self:_save(nextState)then
@@ -368,7 +371,10 @@ function Referee:commit(kind,command,changes,detail)
  self.status=command and'Comando enviado; confira o retorno do servidor.'or'Partida local atualizada.'
  if kind=='ENCERRAMENTO'then self.status='Jogo encerrado. Placar e cartoes preservados no LOG. Defina os times para uma nova partida.'end
  if self.dirty or not recorded then self.status=self.status..' Falha ao concluir a gravacao local; confira o LOG.'end
- self.message(self.status);return true
+ self.message(self.status)
+ if kind=='ENCERRAMENTO'then self:queueSummary()
+ elseif kind=='TIMES'then self.summaryQueue=nil;self.summaryHeld=false end
+ return true
 end
 function Referee:cancel()
  self.pendingAction=nil;self.dialog=nil;self.nextDialog=nil
@@ -378,7 +384,7 @@ function Referee:request(action)
  if not refereeActions[action]or self:busy()then return false end
  if self.state.expulsion1 and self.state.expulsion1~=''and action~='resume'and action~='dropPending'and action~='log'then return self:notice('Conclua a expulsao pendente antes de outra acao.')end
  if not self.canUse()then return self:notice('Esta acao esta disponivel no modo CBF.')end
- if self.state.finished=='1'and action~='teams'and action~='log'and action~='city'and action~='ball_here'and action~='ball_middle'then return self:notice('O jogo ja foi encerrado. Defina os times para iniciar outra partida.')end
+ if self.state.finished=='1'and action~='teams'and action~='log'and action~='city'and action~='ball_here'and action~='ball_middle'and action~='summary'and action~='cancelSummary'then return self:notice('O jogo ja foi encerrado. Defina os times para iniciar outra partida.')end
  self.pendingAction=action;return true
 end
 function Referee:show(stage,context,caption,text,style)
@@ -418,8 +424,14 @@ function Referee:start(action)
  if action=='finish'then
   if not self:active()then self:notice('Nenhuma partida em andamento.');return end
   self:show('finish',{match=self.state.match,scoreA=self.state.scoreA,scoreB=self.state.scoreB},'CBF | Encerrar jogo',
-   self.state.teamA..' ['..self.state.scoreA..']X['..self.state.scoreB..'] '..self.state.teamB..'\n\nEncerrar a partida e anunciar o placar final no /asaycbf?\nO resultado e os cartoes permanecem no LOG.',0)
+   self.state.teamA..' ['..self.state.scoreA..']X['..self.state.scoreB..'] '..self.state.teamB..'\n\nEncerrar a partida e anunciar o placar final no /asaycbf?\nO resultado e os cartoes permanecem no LOG.\nO resumo sera enviado com intervalo de 2 segundos.',0)
   return
+ end
+ if action=='summary'or action=='cancelSummary'then
+  if self.state.finished~='1'or not self:configured()then self:notice('Encerre a partida antes de enviar o resumo.');return end
+  if action=='cancelSummary'and self.state.summaryPending~='1'then self:notice('Nenhum resumo pendente.');return end
+  local text=action=='cancelSummary'and'Cancelar as mensagens restantes do resumo?'or(self.state.summaryPending=='1'and'Retomar o resumo a partir da mensagem '..self.state.summaryIndex..'? Confira o ultimo envio no LOG.'or'Reenviar o resumo completo da partida?')
+  self:show(action,{},'CBF | Resumo da partida',text,0);return
  end
  if action=='resume'or action=='dropPending'then
   if not self.state.expulsion1 or self.state.expulsion1==''then self:notice('Nenhuma expulsao pendente.');return end
@@ -449,6 +461,14 @@ function Referee:respond(dialog,list,input)
   if not self:active()or context.match~=self.state.match or context.scoreA~=self.state.scoreA or context.scoreB~=self.state.scoreB then self:notice('Os dados da partida mudaram. Confira e confirme o encerramento novamente.');return end
   local command=string.format('/asaycbf FIM DE JOGO. PLACAR %s [%d]X[%d] %s',self.state.teamA,self.state.scoreA,self.state.scoreB,self.state.teamB)
   self:commit('ENCERRAMENTO',command,{finished='1',endedAt=os.date('%d/%m/%Y %H:%M:%S',self.now())})
+ elseif dialog.stage=='summary'then
+  if self.state.finished~='1'then return end
+  if self.state.summaryPending=='1'then
+   self.summaryQueue=self:summaryCommands();self.summaryMatch=self.state.match;self.summaryHeld=false;self.summaryLastAt=self.clock()
+   self.state.summaryUncertain='';self.dirty=not self:_save(self.state)
+   if self.dirty then self.summaryHeld=true;self:notice('Falha ao retomar o resumo.')end
+  else self:queueSummary()end
+ elseif dialog.stage=='cancelSummary'then self:cancelSummary('Envio do resumo cancelado pelo arbitro.')
  elseif dialog.stage=='resume'then self.queueHeld=false;self.lastCommandAt=self.clock();return
  elseif dialog.stage=='dropPending'then self:clearExpulsion('Cancelado pelo arbitro.');return
  elseif dialog.stage=='teamA'then
@@ -516,7 +536,7 @@ function Referee:sendExpulsion()
 end
 function Referee:update()
  if self.dirty and(not self.retryAt or Codec.elapsed(self.clock(),self.retryAt)>1000)then self.retryAt=self.clock();self.dirty=not self:_save(self.state)end
- if not self.canUse()then self:cancel();if self.state.expulsion1 and self.state.expulsion1~=''then self.queueHeld=true end;return end
+ if not self.canUse()then self:cancel();if self.state.expulsion1 and self.state.expulsion1~=''then self.queueHeld=true end;if self.state.summaryPending=='1'then self.summaryHeld=true end;return end
  if not self:init()then self:cancel();return end
  if self.dialog then
   local current=self.dialogId()
@@ -535,7 +555,7 @@ function Referee:update()
   if not ok or shown==false then self:cancel();self:notice('Falha ao abrir o dialogo da CBF.');return end
   nextDialog.at=self.clock();self.dialog=nextDialog
  end
- if not self:busy()then self:sendExpulsion()end
+ if not self:busy()then self:sendExpulsion();self:sendSummary()end
 end
 function Referee:recent(limit)
  local result={}
@@ -560,6 +580,203 @@ function Referee:drawLog()
  end
  ui.End()
 end
+local SUMMARY_PREFIX='/asaycbf '
+local SUMMARY_INTERVAL=2000
+local function summaryKey(nickname,side)
+ return 'stat_'..(side=='a'and'a'or side=='b'and'b'or'x')..'_'..nickname:lower():gsub('.',function(char)return string.format('%02x',char:byte())end)
+end
+local function summaryEntry(key,value)
+ local side,hex=key:match('^stat_([abx])_(%x+)$')
+ if not side or #hex>48 or #hex%2~=0 then return nil end
+ local nick=hex:gsub('%x%x',function(byte)return string.char(tonumber(byte,16))end)
+ if not refereeText(nick,24)then return nil end
+ local numbers={}
+ for number in tostring(value):gmatch('[^,]+')do
+  local n=tonumber(number)
+  if not n or n~=n or n<0 or n>99999 or n%1~=0 then return nil end
+  numbers[#numbers+1]=n
+ end
+ if #numbers~=5 then return nil end
+ return {side=side,nickname=nick,hex=hex,values=numbers}
+end
+function Referee:statAdd(state,nickname,side,column,amount)
+ nickname=refereeText(nickname,24);if not nickname then return end
+ local key=summaryKey(nickname,side)
+ local entry=summaryEntry(key,state[key]or'0,0,0,0,0')
+ if not entry then return end
+ entry.values[column]=math.min(99999,entry.values[column]+(amount or 1))
+ state[key]=table.concat(entry.values,',')
+ state['name_'..entry.hex]=nickname
+end
+function Referee:statTotal(state,nickname,column)
+ local total=0
+ for key,value in pairs(state)do
+  if key:match('^stat_')then
+   local entry=summaryEntry(key,value)
+   if entry and entry.nickname==nickname:lower()then total=total+entry.values[column]end
+  end
+ end
+ return total
+end
+function Referee:accumulate(state,kind,command,detail)
+ local column=({GOL=1,CARTAO_AMARELO=2,CARTAO_VERMELHO=3,ADVERTENCIA=4,CARTAO_YELLOW=2,CARTAO_RED=3})[kind]
+ if not column then return end
+ local nickname=tostring(detail or''):match('Nick=(.-) | Time=')
+ if not nickname then
+  local pattern=column==1 and'^/asaycbf GOL (.-) %- 'or column==2 and'^/cb CARTAO AMARELO (.-) %- 'or column==3 and'^/cb CARTAO VERMELHO (.-) %- 'or'^/cb ADVERTENCIA (.+)$'
+  nickname=tostring(command or''):match(pattern)
+ end
+ nickname=refereeText(nickname,24);if not nickname then return end
+ local side=tostring(detail or''):match('Time=([ab])%s*$')
+ if not side and column~=4 then
+  local team=tostring(command or''):match(' %- (.-)%. PLACAR ')or tostring(command or''):match(' %- (.+)$')
+  side=team==state.teamA and'a'or team==state.teamB and'b'or nil
+ end
+ self:statAdd(state,nickname,side,column)
+ if(column==2 or column==3)and self:statTotal(state,nickname,5)==0
+  and(self:statTotal(state,nickname,2)>=2 or self:statTotal(state,nickname,3)>0)then self:statAdd(state,nickname,side,5)end
+end
+function Referee:recoverCardStats()
+ local original=refereeCopy(self.state)
+ for key,value in pairs(original)do
+  local hex=key:match('^yellow_(%x+)$')
+  if hex and #hex%2==0 and #hex<=48 then
+   local nick=hex:gsub('%x%x',function(byte)return string.char(tonumber(byte,16))end)
+   local missing=(tonumber(value)or 0)-self:statTotal(self.state,nick,2)
+   if missing>0 then self:statAdd(self.state,nick,nil,2,missing);self.state.summaryPartial='1'end
+  end
+ end
+ for key,value in pairs(original)do
+  local hex=key:match('^expelled_(%x+)$')
+  if value=='1'and hex and #hex%2==0 and #hex<=48 then
+   local nick=hex:gsub('%x%x',function(byte)return string.char(tonumber(byte,16))end)
+   if self:statTotal(self.state,nick,5)==0 then self:statAdd(self.state,nick,nil,5);self.state.summaryPartial='1'end
+   if(tonumber(self.state['yellow_'..hex])or 0)<2 and self:statTotal(self.state,nick,3)==0 then self:statAdd(self.state,nick,nil,3);self.state.summaryPartial='1'end
+  end
+ end
+end
+function Referee:summaryCommands()
+ local state=self.state;local entries={};local totals={0,0,0,0,0}
+ for key,value in pairs(state)do
+  if key:match('^stat_')then
+   local entry=summaryEntry(key,value)
+   if entry then entry.display=refereeText(state['name_'..entry.hex],24)or entry.nickname;entries[#entries+1]=entry;for index=1,5 do totals[index]=totals[index]+entry.values[index]end end
+  end
+ end
+ table.sort(entries,function(a,b)if a.nickname~=b.nickname then return a.nickname<b.nickname end;return a.side<b.side end)
+ local commands={}
+ local function pack(label,tokens)
+  local current=label
+  for _,token in ipairs(tokens)do
+   local joined=current==label and current..token or current..', '..token
+   if #SUMMARY_PREFIX+#joined>127 then
+    if current~=label then commands[#commands+1]=SUMMARY_PREFIX..current end
+    current=label..token
+   else current=joined end
+   assert(#SUMMARY_PREFIX+#current<=127,'Resumo excedeu o limite de caracteres')
+  end
+  if current~=label then commands[#commands+1]=SUMMARY_PREFIX..current end
+ end
+ local prefix=state.summaryPartial=='1'and'RESUMO (registros parciais): 'or'RESUMO: '
+ pack(prefix,{'Gols '..(state.scoreA+state.scoreB),'Amarelos '..totals[2],'Vermelhos '..totals[3],'Advertencias '..totals[4],'Expulsos '..totals[5]})
+ local labels={'Gols registrados','Amarelos','Vermelhos','Advertencias','Expulsos'}
+ for column,label in ipairs(labels)do
+  for _,side in ipairs({'a','b','x'})do
+   local tokens={}
+   for _,entry in ipairs(entries)do if entry.side==side and entry.values[column]>0 then tokens[#tokens+1]=entry.display..' ('..entry.values[column]..')'end end
+   local team=side=='a'and state.teamA or side=='b'and state.teamB or nil
+   pack(label..(team and' / '..team or'')..': ',tokens)
+  end
+ end
+ -- Very large matches keep totals and direct the remaining detail to the local log.
+ if #commands>80 then for index=#commands,81,-1 do commands[index]=nil end;commands[80]=SUMMARY_PREFIX..'Detalhes adicionais dos participantes no LOG da partida.'end
+ return commands
+end
+function Referee:queueSummary()
+ self.summaryQueue=self:summaryCommands();self.summaryMatch=self.state.match;self.summaryHeld=false
+ self.state.summaryIndex='1';self.state.summaryPending='1';self.state.summaryUncertain=''
+ self.summaryLastAt=self.clock()
+ self.dirty=not self:_save(self.state)
+ if self.dirty then self.summaryHeld=true;self:notice('Resumo pausado: falha ao salvar a fila de mensagens.')end
+end
+function Referee:cancelSummary(reason)
+ self.summaryQueue=nil;self.summaryHeld=false
+ self.state.summaryPending='0';self.state.summaryIndex='0';self.state.summaryUncertain=''
+ self.dirty=not self:_save(self.state)
+ self:_record('CANCELADO','RESUMO',nil,self.state,reason or'Cancelado pelo arbitro.')
+end
+function Referee:sendSummary()
+ if self.state.summaryPending~='1'or self.summaryHeld or self:busy()then return end
+ if Codec.elapsed(self.clock(),self.summaryLastAt or self.clock())<SUMMARY_INTERVAL then return end
+ if self.lastCommandAt and Codec.elapsed(self.clock(),self.lastCommandAt)<SUMMARY_INTERVAL then return end
+ if self.summaryMatch~=self.state.match or self.state.finished~='1'then self:cancelSummary('Partida alterada.');return end
+ local index=tonumber(self.state.summaryIndex)or 1
+ local command=self.summaryQueue and self.summaryQueue[index]
+ if not command then self.state.summaryPending='0';self.dirty=not self:_save(self.state);return end
+ if #command>127 or command:find('[\r\n]')then self.summaryHeld=true;self:notice('Resumo pausado: mensagem invalida.');return end
+ local recorded=self:_record('PREPARADO','RESUMO',command,self.state,'Mensagem '..index..'/'..#self.summaryQueue)
+ if not recorded then self.summaryHeld=true;self:notice('Resumo pausado: LOG indisponivel.');return end
+ self.state.summaryUncertain=tostring(index)
+ if not self:_save(self.state)then self.summaryHeld=true;self:notice('Resumo pausado: falha ao salvar antes do envio.');return end
+ local ok,sent=pcall(self.send,command)
+ if not ok or sent==false then
+  self.summaryHeld=true;self.state.summaryUncertain=''
+  self.dirty=not self:_save(self.state)
+  self:_record('FALHA','RESUMO',command,self.state,'Falha no envio local; fila pausada.')
+  self:notice('Falha no resumo. Confira o LOG e use Retomar resumo.');return
+ end
+ self.lastCommandAt,self.summaryLastAt=self.clock(),self.clock()
+ local logged=self:_record('ENVIADO','RESUMO',command,self.state,'Mensagem '..index..'/'..#self.summaryQueue)
+ self.state.summaryIndex=tostring(index+1);self.state.summaryUncertain=''
+ if index>=#self.summaryQueue then self.state.summaryPending='0';self.summaryQueue=nil;self.status='Resumo da partida enviado.'end
+ self.dirty=not self:_save(self.state)
+ if self.dirty or not logged then self.summaryHeld=true;self:notice('Resumo pausado: confira a ultima mensagem no LOG antes de retomar.')end
+end
+
+function Referee:restoreStats(data)
+ self.state.statsRevision=data.statsRevision=='1'and'1'or'0'
+ self.state.summaryPartial=data.summaryPartial=='1'and'1'or'0'
+ for key,value in pairs(data)do
+  if key:match('^stat_')and summaryEntry(key,value)then self.state[key]=value
+  elseif key:match('^name_%x+$')and #key<=53 and refereeText(value,24)then self.state[key]=value end
+ end
+ self.state.summaryPending=data.summaryPending=='1'and'1'or'0'
+ local index=tonumber(data.summaryIndex)or 1
+ if index~=index or math.abs(index)==math.huge then index=1 end
+ self.state.summaryIndex=tostring(math.max(1,math.min(81,math.floor(index))))
+ self.state.summaryUncertain=tostring(data.summaryUncertain or''):sub(1,5)
+ if self.state.summaryPending=='1'then self.summaryHeld=true end
+end
+function Referee:loadRows(migrate)
+ local paths={self:logPath()}
+ if migrate then
+  local start=tonumber(self.state.match:match('^(%d+)%-'))
+  if start and start<=self.now()and self.now()-start<31*86400 then
+   local first=os.date('*t',start);local last=os.date('*t',self.now())
+   first.hour,first.min,first.sec=12,0,0;last.hour,last.min,last.sec=12,0,0
+   local day=os.time(first);local stop=os.time(last);paths={}
+   for offset=0,31 do
+    if day>stop+3600 then break end
+    paths[#paths+1]=self.root..'\\CBF-'..os.date('%Y-%m-%d',day)..'.log';day=day+86400
+   end
+  elseif self.state.match~=''then self.state.summaryPartial='1'end
+ end
+ for _,path in ipairs(paths)do
+  local file=io.open(path,'rb')
+  if file then
+   if not migrate then local length=file:seek('end')or 0;file:seek('set',math.max(0,length-262144));if length>262144 then file:read('*l')end end
+   for line in file:lines()do
+    local row=Codec.unpack(line)
+    if row and row.stage~='PREPARADO'and row.at and row.kind and row.command and row.detail and row.teamA and row.teamB and row.scoreA and row.scoreB then
+     if migrate and row.match==self.state.match and row.stage=='ENVIADO'then self:accumulate(self.state,row.kind,row.command,row.detail)end
+     self.rows[#self.rows+1]=row;if #self.rows>100 then table.remove(self.rows,1)end
+    end
+   end
+   file:close()
+  elseif migrate and self.state.match~=''then self.state.summaryPartial='1'end
+ end
+end
+
 Agenda.Referee=Referee
 
 return Agenda

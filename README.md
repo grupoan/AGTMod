@@ -83,3 +83,5 @@ Dois amarelos ou vermelho anunciam a expulsão e enviam `/spawn ID jogador expul
 Detalhes e atalhos: [atualização 3.1.0](docs/update-3.1.0.md).
 
 Na 3.1.1, o botao **Encerrar jogo** (ou `/agt cbf encerrar`) confirma e anuncia o placar final, preserva o resultado e os cartoes no LOG e marca a partida como encerrada. Definir os times inicia outra partida. Expulsoes pendentes devem ser concluidas ou canceladas antes de encerrar.
+
+Na 3.1.2, o encerramento envia um resumo automatico no /asaycbf: gols, autores registrados, cartoes, advertencias e expulsos. Os comandos completos respeitam 127 caracteres e um intervalo minimo de 2 segundos. Estatisticas ficam salvas por partida; /agt cbf resumo solicita retomada ou reenvio com confirmacao. O painel permite cancelar o restante. [Detalhes da atualizacao 3.1.2](docs/update-3.1.2.md).
