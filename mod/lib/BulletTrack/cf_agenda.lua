@@ -6,13 +6,13 @@ local Agenda={};Agenda.__index=Agenda
 function Agenda.new(ui,encode,options)
  options=options or{}
  return setmetatable({ui=ui,encode=encode,root=options.root or((os.getenv('LOCALAPPDATA')or'.')..'\\AdminGT\\Agenda'),
-  window=ui.ImBool(true),cursor=false,expanded=false,enabled=false,filter='CF',day=nil,done={},
+  window=ui.ImBool(false),cursor=false,expanded=false,enabled=false,filter='CF',day=nil,done={},
   status='Aguardando sincronizacao.',now=options.now or os.time,getActive=options.getActive or function()end,action=options.action or function()end},Agenda)
 end
 function Agenda:init()
  if self.ready then return end;Remote.mkdir(self.root)
  self.done=Codec.read(self.root..'\\concluidos.txt')or{}
- local settings=Codec.read(self.root..'\\settings.txt')or{};self.window.v=settings.visible~='0'
+ local settings=Codec.read(self.root..'\\settings.txt')or{};self.settings=settings;self.window.v=settings.visible=='1'
  local body=Remote.read(self.root..'\\agenda.json');local data=Remote.json(body)
  if data then self.data=Schedule.validate(data)end
  if self.data then self.status='Agenda em cache; verificando atualizacoes.'end
@@ -20,10 +20,47 @@ function Agenda:init()
 end
 function Agenda:setEnabled(value)self.enabled=value==true;if self.enabled then self:init()else self.cursor=false end end
 function Agenda:isOpen()return self.enabled and self.window.v and self.cursor end
+function Agenda:saveSettings(changes)
+ local values={};for key,value in pairs(self.settings or{})do values[key]=value end
+ for key,value in pairs(changes)do values[key]=value end
+ local ok,saved=pcall(Codec.atomic,self.root..'\\settings.txt',values)
+ if not ok or not saved then self.status='Falha ao salvar a posicao ou visibilidade da agenda.';return false end
+ self.settings=values;return true
+end
+function Agenda:setCursor(value)self.cursor=self.enabled and self.window.v and value==true end
 function Agenda:open(expanded)
- self:init();self.window.v=true;self.cursor=expanded==true or not self.cursor
- if expanded then self.expanded=true;self.layoutChanged=true end
- Codec.atomic(self.root..'\\settings.txt',{visible='1'})
+ self:init();local previous=self.window.v;self.window.v=true
+ if expanded~=nil then self.expanded=expanded==true;self.layoutChanged=true end
+ if not self:saveSettings({visible='1'})then self.window.v=previous end
+end
+function Agenda:toggle()
+ self:init();local previous=self.window.v;self.window.v=not previous
+ if not self:saveSettings({visible=self.window.v and'1'or'0'})then self.window.v=previous end
+ if not self.window.v then self.cursor=false end
+ return self.window.v
+end
+local function agendaPercent(value,fallback)
+ value=tonumber(value)
+ if not value or value~=value or math.abs(value)==math.huge then return fallback end
+ return math.max(0,math.min(100,value))
+end
+function Agenda:position(width,height,w,h)
+ local defaultX=self.expanded and(width-w-22)or math.max(8,width-w-math.max(280,width*0.23)-36)
+ local defaultY=math.max(8,math.min(height-h-20,height*0.27))
+ local prefix=self.expanded and'expanded'or'compact'
+ local settings=self.settings or{}
+ local x=settings[prefix..'X']and(8+math.max(0,width-w-16)*agendaPercent(settings[prefix..'X'],100)/100)or defaultX
+ local y=settings[prefix..'Y']and(8+math.max(0,height-h-16)*agendaPercent(settings[prefix..'Y'],27)/100)or defaultY
+ return math.max(8,math.min(width-w-8,x)),math.max(8,math.min(height-h-8,y))
+end
+function Agenda:savePosition(x,y,width,height,w,h)
+ local prefix=self.expanded and'expanded'or'compact'
+ local horizontal,vertical=math.max(0,width-w-16),math.max(0,height-h-16)
+ local values={}
+ values[prefix..'X']=tostring(horizontal>0 and agendaPercent((x-8)*100/horizontal,100)or 0)
+ values[prefix..'Y']=tostring(vertical>0 and agendaPercent((y-8)*100/vertical,27)or 0)
+ if not self:saveSettings(values)then self.layoutChanged=true;return false end
+ return true
 end
 function Agenda:refresh()
  if self.job then return end
@@ -34,22 +71,52 @@ function Agenda:markFinished(id)
  if not id then return true end
  self.done[id]='1';return Codec.atomic(self.root..'\\concluidos.txt',self.done)
 end
+
 function Agenda:process()
  if not self.enabled then return end
+
  local now=self.now()
- if not self.job and(not self.lastFetch or now-self.lastFetch>=600)then self:refresh()end
+
+ if not self.job and(not self.lastFetch or now-self.lastFetch>=600)then
+  self:refresh()
+ end
+
  if self.job then
-  local finished,body=Remote.poll(self.job,262144)
+  local finished,body,code=Remote.poll(self.job,262144)
+
   if finished then
-   self.job=nil;local data=Remote.json(body);local valid=data and Schedule.validate(data)
-   if valid then
-    if Remote.write(self.root..'\\agenda.json',body)then self.data=valid;self.status='Agenda sincronizada pelo GitHub.'
-    else self.status='Falha ao guardar agenda; cache anterior preservado.'end
-   else self.status='Agenda indisponivel ou invalida; usando o ultimo cache.'end
+   self.job=nil
+
+   if not body then
+    self.status='Falha no download. Codigo curl: '..tostring(code)
+   else
+    local data=Remote.json(body)
+
+    if not data then
+     self.status='Resposta do GitHub nao e JSON valido.'
+    else
+     local valid,err=Schedule.validate(data)
+
+     if not valid then
+      self.status='Agenda rejeitada: '..tostring(err)
+     elseif Remote.write(self.root..'\\agenda.json',body)then
+      self.data=valid
+      self.status='Agenda sincronizada pelo GitHub.'
+     else
+      self.status='Falha ao guardar agenda; cache anterior preservado.'
+     end
+    end
+   end
   end
  end
- if self.request then local request=self.request;self.request=nil;self.action(request.stage,request.event)end
+
+ if self.request then
+  local request=self.request
+  self.request=nil
+  self.action(request.stage,request.event)
+ end
 end
+
 function Agenda:update()
  local ok=pcall(self.process,self)
  if not ok then self.request=nil;self.status='Falha na agenda; ultima lista preservada.'end
@@ -93,12 +160,14 @@ function Agenda:draw()
  local w=compact and math.min(330,math.max(280,width*0.22))or math.min(720,width*0.85)
  local h=compact and 182 or math.min(510,height*0.82)
  ui.SetNextWindowSize(ui.ImVec2(w,h),ui.Cond.Always)
- local x=compact and math.max(8,width-w-math.max(140,width*0.15)-36)or(width-w-22)
- ui.SetNextWindowPos(ui.ImVec2(x,math.max(8,math.min(height-h-20,height*0.27))),self.layoutChanged and ui.Cond.Always or ui.Cond.FirstUseEver)
- self.layoutChanged=false
+ local x,y=self:position(width,height,w,h)
+ local resize=self.screenWidth~=width or self.screenHeight~=height
+ ui.SetNextWindowPos(ui.ImVec2(x,y),(self.layoutChanged or resize)and ui.Cond.Always or ui.Cond.FirstUseEver)
+ self.layoutChanged=false;self.screenWidth,self.screenHeight=width,height
+ self.bounds={x=x,y=y,w=w,h=h}
  ui.PushStyleColor(ui.Col.WindowBg,ui.ImVec4(0.055,0.065,0.08,0.94))
  ui.PushStyleColor(ui.Col.TitleBgActive,ui.ImVec4(0.25,0.22,0.04,1))
- local flags=ui.WindowFlags.NoResize+ui.WindowFlags.NoCollapse
+ local flags=ui.WindowFlags.NoResize+ui.WindowFlags.NoCollapse+(ui.WindowFlags.NoSavedSettings or 0)
  if not self.cursor then flags=flags+ui.WindowFlags.NoInputs+ui.WindowFlags.NoFocusOnAppearing end
  local visible=ui.Begin('AdminGT | Agenda CF',self.window,flags)
  if visible then
@@ -146,11 +215,332 @@ function Agenda:draw()
   if ui.SmallButton(compact and'Expandir >'or'< Recolher')then self.expanded=compact;self.layoutChanged=true end
   if not compact then
    if ui.SmallButton('Atualizar agenda')then self:refresh()end
-   ui.SameLine();if ui.SmallButton('Soltar cursor')then self.cursor=false end
+   ui.SameLine();if ui.SmallButton('Soltar cursor')then if self.onReleaseCursor then self.onReleaseCursor()else self.cursor=false end end
    ui.PushTextWrapPos(0);ui.TextDisabled(e(self.status));ui.PopTextWrapPos()
-  else ui.TextDisabled('/agt cf: cursor | horarios previstos')end
+  else ui.TextDisabled('/agt cf: mostrar/ocultar | X: cursor')end
+ end
+ if ui.GetWindowPos then
+  local pos=ui.GetWindowPos();self.bounds={x=pos.x,y=pos.y,w=w,h=h}
+  local down=ui.IsMouseDown(0)
+  local mouse=ui.GetMousePos()
+  if self.cursor and down and not self.mouseDown and mouse.x>=pos.x and mouse.x<=pos.x+w and mouse.y>=pos.y and mouse.y<=pos.y+28 then self.dragging=true end
+  if self.dragging and not down then
+   self.dragging=false
+   local bx=math.max(8,math.min(width-w-8,pos.x));local by=math.max(8,math.min(height-h-8,pos.y))
+   self:savePosition(bx,by,width,height,w,h);self.layoutChanged=true
+  end
+  self.mouseDown=down
  end
  ui.End();ui.PopStyleColor(2)
- if not self.window.v then self.cursor=false;Codec.atomic(self.root..'\\settings.txt',{visible='0'})end
+ if not self.window.v then
+  self.cursor=false
+  if not self:saveSettings({visible='0'})then self.window.v=true end
+ end
 end
+-- Refereeing lives in this distributed panel module to preserve the Lua updater path contract.
+local Referee={};Referee.__index=Referee
+local CBF_DIALOG=23818
+local refereeActions={teams=true,score=true,city=true,ball_here=true,ball_middle=true,
+ pi_a=true,pi_b=true,yellow=true,red=true,warning=true,goal_a=true,goal_b=true,log=true,resume=true,dropPending=true}
+local function refereeText(value,limit)
+ if type(value)~='string' or value:find('[%c/\\{}|]')then return nil end
+ value=value:match('^%s*(.-)%s*$'):gsub('%s+',' ')
+ if value==''or #value>(limit or 20)then return nil end
+ return value
+end
+local function refereeScore(value)
+ value=tonumber(value)
+ return value and value==value and value>=0 and value<=99 and value%1==0 and value or nil
+end
+local function refereeCopy(value)
+ local result={};for key,item in pairs(value)do result[key]=item end;return result
+end
+function Agenda.newReferee(options)
+ options=options or{}
+ return setmetatable({ui=options.ui,encode=options.encode or tostring,
+  root=options.root or((os.getenv('LOCALAPPDATA')or'.')..'\\AdminGT\\CBF'),
+  read=options.read or Codec.read,store=options.store or Codec.atomic,append=options.append or Codec.append,
+  mkdir=options.mkdir or Remote.mkdir,initialRows=options.history,
+  send=options.send or sampSendChat,lookup=options.lookup or function(id)
+   if sampIsPlayerConnected(id)then return sampGetPlayerNickname(id)end
+  end,
+  message=options.message or function()end,canUse=options.canUse or function()return true end,
+  beforeDialog=options.beforeDialog or function()end,
+  showDialog=options.showDialog or function(caption,text,style)
+   sampShowDialog(CBF_DIALOG,caption,text,'Confirmar','Cancelar',style)
+  end,
+  pollDialog=options.pollDialog or function()return sampHasDialogRespond(CBF_DIALOG)end,
+  dialogId=options.dialogId or function()return sampIsDialogActive()and sampGetCurrentDialogId()or nil end,
+  clock=options.clock or Codec.tick,now=options.now or os.time,
+  logWindow=options.ui.ImBool(false),rows={},state={teamA='',teamB='',scoreA=0,scoreB=0,city='ls',match='',sequence=0},
+  status='Defina as torcidas para iniciar.'},Referee)
+end
+function Referee:notice(text)self.status=text;self.message(text);return false end
+function Referee:init()
+ if self.ready then return true end
+ local ok=pcall(self.mkdir,self.root)
+ if not ok then return self:notice('Falha ao criar a pasta de logs da CBF.')end
+ self.statePath=self.root..'\\partida.ini'
+ local readOk,data=pcall(self.read,self.statePath)
+ if not readOk then return self:notice('Falha ao ler a partida da CBF.')end
+ if type(data)=='table'then
+  local a,b=refereeText(data.teamA),refereeText(data.teamB)
+  if a and b and a:lower()~=b:lower()then self.state.teamA,self.state.teamB=a,b end
+  self.state.scoreA,self.state.scoreB=refereeScore(data.scoreA)or 0,refereeScore(data.scoreB)or 0
+  self.state.city=(data.city=='sf'or data.city=='lv')and data.city or'ls'
+  self.state.match=tostring(data.match or''):sub(1,80)
+  local seq=tonumber(data.sequence)or 0
+  if seq~=seq or math.abs(seq)==math.huge then seq=0 end
+  self.state.sequence=math.max(0,math.min(999999999,math.floor(seq)))
+  for key,value in pairs(data)do
+   if key:match('^yellow_%x+$')and #key<=55 then self.state[key]=math.min(2,refereeScore(value)or 0)
+   elseif key:match('^expelled_%x+$')and #key<=57 then self.state[key]=value=='1'and'1'or'0'end
+  end
+  for _,key in ipairs({'expulsion1','expulsion2','expulsionId','expulsionNick'})do self.state[key]=tostring(data[key]or''):sub(1,127)end
+  if self.state.expulsion1~=''then self.queueHeld=true;self.status='Expulsao pendente. Confira o LOG e use Retomar expulsao; nenhum reenvio automatico.'end
+  if self.queueHeld then self.status='Expulsao pendente. Confira o LOG e use Retomar expulsao; nenhum reenvio automatico.'
+  elseif data.pending and data.pending~=''then self.status='Acao anterior sem conclusao local. Confira o placar e o LOG antes de repetir.'
+  else self.status=self.state.teamA~=''and'Partida local restaurada.'or self.status end
+ end
+ if self.initialRows then self.rows=self.initialRows
+ else
+  local file=io.open(self:logPath(),'rb')
+  if file then
+   local length=file:seek('end')or 0;file:seek('set',math.max(0,length-262144))
+   if length>262144 then file:read('*l')end
+   for line in file:lines()do
+    local row=Codec.unpack(line)
+    if row and row.stage~='PREPARADO'then self.rows[#self.rows+1]=row;if #self.rows>100 then table.remove(self.rows,1)end end
+   end
+   file:close()
+  end
+ end
+ self.ready=true;return true
+end
+function Referee:logPath()return self.root..'\\CBF-'..os.date('%Y-%m-%d',self.now())..'.log'end
+function Referee:_record(stage,kind,command,candidate,detail)
+ local row={at=os.date('%d/%m/%Y %H:%M:%S',self.now()),stage=stage,kind=kind,command=command or'',
+  match=candidate.match or'',teamA=candidate.teamA,teamB=candidate.teamB,
+  scoreA=tostring(candidate.scoreA),scoreB=tostring(candidate.scoreB),sequence=tostring(candidate.sequence),detail=detail or''}
+ local ok,written=pcall(self.append,self:logPath(),row)
+ if not ok or not written then return false end
+ if stage~='PREPARADO'then
+  self.rows[#self.rows+1]=row;if #self.rows>100 then table.remove(self.rows,1)end
+ end
+ return true
+end
+function Referee:_save(state)
+ local ok,saved=pcall(self.store,self.statePath,state);return ok and saved and true or false
+end
+function Referee:configured()return self.state.teamA~=''and self.state.teamB~=''end
+function Referee:commit(kind,command,changes,detail)
+ if not self.canUse()then return self:notice('Ative o modo CBF e conecte ao servidor antes de usar esta acao.')end
+ if not self:init()then return false end
+ if command and(#command>127 or command:find('[\r\n]'))then return self:notice('Comando longo demais. Use siglas menores para as torcidas.')end
+ if command and self.lastCommand==command and Codec.elapsed(self.clock(),self.lastCommandAt)<500 then return false end
+ local old=refereeCopy(self.state);local nextState=refereeCopy(old)
+ if kind=='TIMES'then for key in pairs(nextState)do if key:match('^yellow_')or key:match('^expelled_')then nextState[key]=nil end end end
+ for key,value in pairs(changes or{})do nextState[key]=value end
+ nextState.sequence=old.sequence+1;nextState.pending=command or kind
+ if not self:_record('PREPARADO',kind,command,nextState,detail)then return self:notice('LOG indisponivel. Nenhum comando foi enviado.')end
+ if not self:_save(nextState)then
+  self:_record('FALHA',kind,command,old,'Falha ao salvar a partida; nenhum envio.')
+  return self:notice('Falha ao salvar a partida. Nenhum comando foi enviado.')
+ end
+ if command then
+  local ok,sent=pcall(self.send,command)
+  if not ok or sent==false then
+   self.state=old;self.dirty=not self:_save(old)
+   self:_record('FALHA',kind,command,old,'Falha no envio local.')
+   return self:notice('Falha no envio. Placar local anterior preservado; confira o LOG.')
+  end
+  self.lastCommand,self.lastCommandAt=command,self.clock()
+ end
+ nextState.pending='';self.state=nextState;self.dirty=not self:_save(nextState)
+ local recorded=self:_record(command and'ENVIADO'or'SALVO',kind,command,nextState,detail)
+ self.status=command and'Comando enviado; confira o retorno do servidor.'or'Partida local atualizada.'
+ if self.dirty or not recorded then self.status=self.status..' Falha ao concluir a gravacao local; confira o LOG.'end
+ self.message(self.status);return true
+end
+function Referee:cancel()
+ self.pendingAction=nil;self.dialog=nil;self.nextDialog=nil
+end
+function Referee:busy()return self.pendingAction~=nil or self.dialog~=nil or self.nextDialog~=nil end
+function Referee:request(action)
+ if not refereeActions[action]or self:busy()then return false end
+ if self.state.expulsion1 and self.state.expulsion1~=''and action~='resume'and action~='dropPending'and action~='log'then return self:notice('Conclua a expulsao pendente antes de outra acao.')end
+ if not self.canUse()then return self:notice('Esta acao esta disponivel no modo CBF.')end
+ self.pendingAction=action;return true
+end
+function Referee:show(stage,context,caption,text,style)
+ self.nextDialog={stage=stage,context=context or{},caption=caption,text=text,style=style}
+end
+function Referee:player(input)
+ if type(input)~='string'or not input:match('^%s*%d+%s*$')then return nil end
+ local id=tonumber(input);if not id or id<0 or id>1003 then return nil end
+ local ok,nick=pcall(self.lookup,id)
+ nick=ok and refereeText(nick,24)or nil
+ return nick and{id=id,nickname=nick}or nil
+end
+function Referee:commandFor(context)
+ local state=self.state;local team=context.side=='a'and state.teamA or state.teamB
+ if context.kind=='warning'then return '/cb ADVERTENCIA '..context.nickname,{}end
+ if context.kind=='yellow'or context.kind=='red'then
+  local key=context.nickname:lower():gsub('.',function(char)return string.format('%02x',char:byte())end)
+  if state['expelled_'..key]=='1'then return nil,'O jogador ja foi expulso nesta partida.'end
+  local yellow=tonumber(state['yellow_'..key])or 0
+  local changes={}
+  if context.kind=='yellow'then yellow=math.min(2,yellow+1);changes['yellow_'..key]=yellow end
+  if context.kind=='red'or yellow>=2 then
+   changes['expelled_'..key]='1'
+   changes.expulsion1='/asaycbf '..context.nickname..' - '..team..' EXPULSO ('..(context.kind=='red'and'CARTAO VERMELHO'or'2 CARTOES AMARELOS')..').'
+   changes.expulsion2='/spawn '..context.id..' jogador expulso'
+   changes.expulsionId=tostring(context.id);changes.expulsionNick=context.nickname
+  end
+  return '/cb CARTAO '..(context.kind=='yellow'and'AMARELO'or'VERMELHO')..' '..context.nickname..' - '..team,changes
+ end
+ local a,b=state.scoreA,state.scoreB
+ if context.side=='a'then a=a+1 else b=b+1 end
+ if a>99 or b>99 then return nil end
+ return string.format('/asaycbf GOL %s - %s. PLACAR %s [%d]X[%d] %s',context.nickname,team,state.teamA,a,b,state.teamB),{scoreA=a,scoreB=b}
+end
+function Referee:start(action)
+ if action=='log'then self.logWindow.v=not self.logWindow.v;return end
+ if action=='resume'or action=='dropPending'then
+  if not self.state.expulsion1 or self.state.expulsion1==''then self:notice('Nenhuma expulsao pendente.');return end
+  self:show(action,{},'CBF | Expulsao pendente',action=='resume'and('Confira se o cartao foi aplicado no servidor.\nRetomar os comandos restantes?\n'..self.state.expulsion1..'\n'..self.state.expulsion2)or'Cancelar os comandos restantes? O cartao permanece no historico.',0);return
+ end
+ if action=='teams'then self:show('teamA',{},'CBF | Torcida A','Nome ou sigla da Torcida A (ate 20 caracteres).\nDefinir novas torcidas zera o placar local.',1);return end
+ if action=='city'then self:show('city',{},'CBF | Estadio','Los Santos (LS)\nSan Fierro (SF)\nLas Venturas (LV)',2);return end
+ if action=='ball_here'or action=='ball_middle'then
+  self:commit('BOLA','/bola '..self.state.city..' '..(action=='ball_here'and'aqui'or'meio'));return
+ end
+ if action=='warning'then self:show('player',{kind='warning'},'CBF | Advertencia','Informe apenas o ID do jogador.',1);return end
+ if not self:configured()then self:notice('Defina primeiro a Torcida A e a Torcida B.');return end
+ if action=='score'then self:show('score',{},'CBF | Corrigir placar','Informe os gols da Torcida A e B, separados por espaco. Exemplo: 2 1\nEsta correcao nao anuncia um novo gol.',1);return end
+ if action=='pi_a'or action=='pi_b'then
+  local team=action=='pi_a'and self.state.teamA or self.state.teamB
+  self:commit('PI','/cb PI '..team);return
+ end
+ if action=='yellow'or action=='red'then
+  self:show('side',{kind=action},'CBF | Time do cartao',self.state.teamA..' (A)\n'..self.state.teamB..' (B)',2)
+ else
+  self:show('player',{kind='goal',side=action=='goal_a'and'a'or'b'},'CBF | Autor do gol','Informe apenas o ID do jogador que marcou.',1)
+ end
+end
+function Referee:respond(dialog,list,input)
+ local context=dialog.context
+ if dialog.stage=='resume'then self.queueHeld=false;self.lastCommandAt=self.clock();return
+ elseif dialog.stage=='dropPending'then self:clearExpulsion('Cancelado pelo arbitro.');return
+ elseif dialog.stage=='teamA'then
+  local team=refereeText(input)
+  if not team then self:notice('Torcida invalida: use de 1 a 20 caracteres, sem comandos ou quebras de linha.');return end
+  self:show('teamB',{teamA=team},'CBF | Torcida B','Nome ou sigla da Torcida B (ate 20 caracteres).',1)
+ elseif dialog.stage=='teamB'then
+  local team=refereeText(input)
+  if not team or team:lower()==context.teamA:lower()then self:notice('Informe duas torcidas diferentes e validas.');return end
+  context.teamB=team
+  self:show('confirmTeams',context,'CBF | Confirmar partida',context.teamA..' x '..team..'\nPlacar inicial: 0 x 0.\nConfirmar?',0)
+ elseif dialog.stage=='confirmTeams'then
+  self:commit('TIMES',nil,{teamA=context.teamA,teamB=context.teamB,scoreA=0,scoreB=0,match=tostring(self.now())..'-'..tostring(self.state.sequence+1)})
+ elseif dialog.stage=='city'then
+  local city=({[0]='ls',[1]='sf',[2]='lv'})[list]
+  if city then self:commit('ESTADIO',nil,{city=city})end
+ elseif dialog.stage=='score'then
+  local a,b=tostring(input):match('^%s*(%d+)%s+[xX]?%s*(%d+)%s*$')
+  if not a then a,b=tostring(input):match('^%s*(%d+)[xX](%d+)%s*$')end
+  a,b=refereeScore(a),refereeScore(b)
+  if not a or not b then self:notice('Placar invalido. Use dois numeros de 0 a 99, por exemplo 2 1.');return end
+  self:commit('CORRECAO_PLACAR',nil,{scoreA=a,scoreB=b})
+ elseif dialog.stage=='side'then
+  if list~=0 and list~=1 then return end
+  context.side=list==0 and'a'or'b'
+  self:show('player',context,'CBF | Jogador do cartao','Informe apenas o ID do jogador.',1)
+ elseif dialog.stage=='player'then
+  local player=self:player(input)
+  if not player then self:notice('ID invalido ou jogador desconectado. Nenhuma acao enviada.');return end
+  context.id,context.nickname=player.id,player.nickname
+  local command,changes=self:commandFor(context)
+  if not command then self:notice(type(changes)=='string'and changes or'Placar fora do limite. Corrija o placar antes de registrar outro gol.');return end
+  context.command=command
+  self:show('confirmPlayer',context,'CBF | Confirmar acao',player.nickname..' [ID '..player.id..']\n'..command..(changes.expulsion1 and('\n\nEXPULSAO: '..changes.expulsion1..'\n'..changes.expulsion2)or'')..'\n\nConfirmar envio?',0)
+ elseif dialog.stage=='confirmPlayer'then
+  local player=self:player(tostring(context.id))
+  if not player or player.nickname~=context.nickname then self:notice('O jogador saiu ou o ID mudou de dono. Acao cancelada.');return end
+  local command,changes=self:commandFor(context)
+  if command~=context.command then self:notice('Os dados da partida mudaram. Repita a acao para confirmar o placar correto.');return end
+  self.queueHeld=false
+  self:commit(context.kind=='goal'and'GOL'or context.kind=='warning'and'ADVERTENCIA'or context.kind=='yellow'and'CARTAO_AMARELO'or'CARTAO_VERMELHO',command,changes,'ID='..context.id..' | Nick='..context.nickname..' | Time='..tostring(context.side or'-'))
+ end
+end
+function Referee:clearExpulsion(reason)
+ self:_record('CANCELADO','EXPULSAO',self.state.expulsion1,self.state,reason)
+ self.state.expulsion1='';self.state.expulsion2='';self.state.expulsionId='';self.state.expulsionNick=''
+ self.queueHeld=false;self.dirty=not self:_save(self.state)
+ self:notice(reason)
+end
+function Referee:sendExpulsion()
+ if self.queueHeld or not self.state.expulsion1 or self.state.expulsion1==''then return end
+ if self.lastCommandAt and Codec.elapsed(self.clock(),self.lastCommandAt)<800 then return end
+ local player=self:player(self.state.expulsionId)
+ if not player or player.nickname~=self.state.expulsionNick then self:clearExpulsion('Expulsao interrompida: o jogador saiu ou o ID mudou de dono.');return end
+ local command=self.state.expulsion1
+ if not self:_record('PREPARADO','EXPULSAO',command,self.state,'ID='..self.state.expulsionId..' | Nick='..self.state.expulsionNick)then self.queueHeld=true;self:notice('Falha no LOG. Expulsao pausada; confira os comandos restantes.');return end
+ local ok,sent=pcall(self.send,command)
+ if not ok or sent==false then self.queueHeld=true;self:_record('FALHA','EXPULSAO',command,self.state,'Falha no envio local.');self:notice('Expulsao pausada por falha no envio. Confira o LOG antes de retomar.');return end
+ self.lastCommandAt=self.clock()
+ local logged=self:_record('ENVIADO','EXPULSAO',command,self.state,'ID='..self.state.expulsionId..' | Nick='..self.state.expulsionNick)
+ self.state.expulsion1=self.state.expulsion2 or'';self.state.expulsion2=''
+ if self.state.expulsion1==''then self.state.expulsionId='';self.state.expulsionNick='';self.status='Expulsao enviada; confira a resposta do servidor.'end
+ self.dirty=not self:_save(self.state)
+ if self.dirty or not logged then self.queueHeld=true;self:notice('Falha ao concluir o LOG ou salvar a fila. Expulsao pausada; confira os comandos enviados.')end
+end
+function Referee:update()
+ if self.dirty and(not self.retryAt or Codec.elapsed(self.clock(),self.retryAt)>1000)then self.retryAt=self.clock();self.dirty=not self:_save(self.state)end
+ if not self.canUse()then self:cancel();if self.state.expulsion1 and self.state.expulsion1~=''then self.queueHeld=true end;return end
+ if not self:init()then self:cancel();return end
+ if self.dialog then
+  local current=self.dialogId()
+  if current and current~=CBF_DIALOG then self:cancel();self:notice('Dialogo do servidor aberto; acao CBF cancelada.');return end
+  local responded,button,list,input=self.pollDialog()
+  if responded then
+   local dialog=self.dialog;self.dialog=nil
+   if button==1 then self:respond(dialog,list,input)else self:notice('Acao CBF cancelada. Nenhum comando enviado.')end
+  elseif Codec.elapsed(self.clock(),self.dialog.at)>90000 then self:cancel();self:notice('Acao CBF cancelada por tempo esgotado.')end
+ elseif self.pendingAction then local action=self.pendingAction;self.pendingAction=nil;self:start(action)end
+ if self.nextDialog and not self.dialog then
+  local nextDialog=self.nextDialog
+  if self.dialogId()and self.dialogId()~=CBF_DIALOG then self:cancel();self:notice('Feche o dialogo do servidor antes de usar a CBF.');return end
+  self.nextDialog=nil;self.beforeDialog()
+  local ok,shown=pcall(self.showDialog,nextDialog.caption,nextDialog.text,nextDialog.style)
+  if not ok or shown==false then self:cancel();self:notice('Falha ao abrir o dialogo da CBF.');return end
+  nextDialog.at=self.clock();self.dialog=nextDialog
+ end
+ if not self:busy()then self:sendExpulsion()end
+end
+function Referee:recent(limit)
+ local result={}
+ for index=#self.rows,1,-1 do
+  local row=self.rows[index]
+  if row.match==self.state.match then result[#result+1]=row;if #result>=(limit or 2)then break end end
+ end
+ return result
+end
+function Referee:drawLog()
+ if not self.logWindow.v then return end
+ local ui=self.ui
+ ui.SetNextWindowSize(ui.ImVec2(720,430),ui.Cond.FirstUseEver)
+ local visible=ui.Begin('CBF | LOG de arbitragem',self.logWindow)
+ if visible then
+  ui.TextUnformatted(self.encode(self:logPath()))
+  ui.TextUnformatted('ENVIADO indica envio local; confira o retorno do servidor.')
+  ui.BeginChild('cbf_log_rows',ui.ImVec2(0,-25),true)
+  ui.PushTextWrapPos(0)
+  for _,row in ipairs(self.rows)do ui.TextUnformatted(self.encode(row.at..' ['..row.stage..'] '..row.kind..' | '..row.teamA..' ['..row.scoreA..']X['..row.scoreB..'] '..row.teamB..' | '..row.command..' '..row.detail))end
+  ui.PopTextWrapPos();ui.EndChild()
+ end
+ ui.End()
+end
+Agenda.Referee=Referee
+
 return Agenda

@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(70)
-script_version("3.0.8")
+script_version_number(71)
+script_version("3.1.0")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -298,7 +298,7 @@ local countdown = nil
 local lastProfileRefresh = nil
 local hudFont, hudTitleFont = nil, nil
 local hudFontSize = nil
-local hudUI
+local hudUI,referee
 local sendingObservationCommand = false
 local pendingTargets = {}
 local lastObservationCommand = nil
@@ -844,7 +844,7 @@ local COUNTDOWN_INTERVAL = 1500
 -- Optional local extensions receive only the host callbacks they need.
 if optionalAuto then
 	local ok, extension = pcall(optionalAuto.new, {
-		canUse=function()return modEnabled and modules.AutoOlhar end,
+		canUse=function()return modEnabled and modules.AutoOlhar and(not hudUI or hudUI.settings.Mode~='cbf')end,
 		modEnabled=function()return modEnabled end,
 		target=function()return watchedPlayerId end,
 		clear=function()pendingTargets={};lastObservationCommand=nil end,
@@ -1143,12 +1143,12 @@ function var_0_2.onServerMessage(color, text)
 	-- A new eligible report may reread the current confirmed target for everyone.
 	-- This is independent of the optional extension that selects another target.
 	if targetId == watchedPlayerId then
-		if modules.RptReread and spectatorConfirmed and rptFilter.accept(info) then
+		if hudUI.settings.Mode~='cbf'and modules.RptReread and spectatorConfirmed and rptFilter.accept(info) then
 			pendingTargets[#pendingTargets+1]={id=targetId,info=info,repeatCurrent=true}
 		end
 		return
 	end
-	if rptFilter.accept(info) and privateRuntime and privateRuntime:onReport(targetId, info) then return end
+	if hudUI.settings.Mode~='cbf'and rptFilter.accept(info) and privateRuntime and privateRuntime:onReport(targetId, info) then return end
 	if targetId ~= watchedPlayerId then queueReport(targetId, info) end
 	-- Mantem a mensagem original no chat e nao altera o pacote.
 end
@@ -1250,6 +1250,8 @@ hudUI.settings.Scale=hudUI.number(hudUI.settings.Scale,100,70,150)
 hudUI.settings.X=hudUI.number(hudUI.settings.X,100,0,100)
 hudUI.settings.Y=hudUI.number(hudUI.settings.Y,20,0,100)
 if type(hudUI.settings.Discreet)~='boolean' then hudUI.settings.Discreet=true end
+hudUI.settings.Mode=hudUI.settings.Mode=='cbf'and'cbf'or'admin'
+keybinds:setContext(hudUI.settings.Mode)
 function hudUI.save(changes)
 	local previous={}
 	for key,value in pairs(changes)do previous[key]=hudUI.settings[key];hudUI.settings[key]=value end
@@ -1283,6 +1285,9 @@ function hudUI.recent(nickname)
 	return visible
 end
 cf.onAlert=function(nickname,kind,summary)hudUI.record(nickname,'CF '..kind,summary)end
+function hudUI.syncAgendaCursor()
+	if agenda and type(agenda.setCursor)=='function'then agenda:setCursor(hudUI.cursor==true)end
+end
 function hudUI.releaseCursorDrag()
 	if not hudUI.cursorBefore then return end
 	local changes={X=hudUI.settings.X,Y=hudUI.settings.Y}
@@ -1296,18 +1301,19 @@ function hudUI.closeCursor(save)
 		hudUI.settings.X=hudUI.cursorBefore.X;hudUI.settings.Y=hudUI.cursorBefore.Y
 	end
 	hudUI.cursor=false;hudUI.cursorBefore=nil;hudUI.cursorDrag=nil
+	hudUI.syncAgendaCursor()
 end
 function hudUI.toggleCursor()
 	if hudUI.cursor then hudUI.closeCursor(true)
-	else hudUI.cursor=true;F11:reset()end
+	else hudUI.cursor=true;F11:reset();hudUI.syncAgendaCursor()end
 end
 function hudUI.hit(rect,mouse)
 	return rect and mouse.x>=rect.x and mouse.x<=rect.x+rect.w and mouse.y>=rect.y and mouse.y<=rect.y+rect.h
 end
 function hudUI.drawCursor()
 	if not hudUI.cursor then return end
-	if not modEnabled or not modules.Hud or not voiceFocused then hudUI.closeCursor(false);return end
-	if main_window_state.v or hudUI.editor.v or cf.window.v or forum:isOpen() or agenda:isOpen()
+	if not modEnabled or not(modules.Hud or(agenda and agenda.enabled and agenda.window.v))or not voiceFocused then hudUI.closeCursor(false);return end
+	if main_window_state.v or hudUI.editor.v or cf.window.v or forum:isOpen() or (referee and referee.logWindow.v)
 		or printShare.viewer.v or printShare.cursor or eventPrint.hideHud or printShare.capturing then
 		hudUI.closeCursor(true);return
 	end
@@ -1317,7 +1323,15 @@ function hudUI.drawCursor()
 	local mouse=ui.GetMousePos()
 	local hits=hudUI.hits or{}
 	local bounds=hudUI.bounds
+	if agenda and agenda.cursor and hudUI.hit(agenda.bounds,mouse)and not hudUI.cursorDrag then return end
 	if ui.IsMouseClicked(0)then
+		for _,button in ipairs(hits.cbf or{})do
+			if button.enabled and hudUI.hit(button,mouse)then
+				if button.action=='config'then hudUI.closeCursor(true);main_window_state.v=true
+				elseif referee then referee:request(button.action)end
+				return
+			end
+		end
 		if hudUI.hit(hits.config,mouse)then hudUI.closeCursor(true);main_window_state.v=true;return
 		elseif hudUI.hit(hits.history,mouse)then hudUI.expanded=not hudUI.expanded;return
 		elseif bounds and hudUI.hit(hits.header,mouse)then
@@ -1402,6 +1416,9 @@ end
 function hudUI.drawSettings()
 	local ui=var_0_3
 	if not ui.CollapsingHeader('Painel: posicao, escala e historico')then return end
+	ui.TextUnformatted('Modo atual: '..hudUI.settings.Mode:upper())
+	if ui.Button('Modo Admin')then hudUI.setMode('admin')end
+	ui.SameLine();if ui.Button('Modo CBF')then hudUI.setMode('cbf')end
 	local scale=ui.ImInt(hudUI.settings.Scale)
 	if ui.SliderInt('Escala do painel (%)',scale,70,150)then hudUI.save({Scale=scale.v})end
 	local x,y=ui.ImInt(hudUI.settings.X),ui.ImInt(hudUI.settings.Y)
@@ -1435,6 +1452,26 @@ end
 
 local function eventMessage(text, color)
 	sampAddChatMessage("{8c8c8c}AdminGT Evento: {" .. (color or "FFFFFF") .. "}" .. text, -1)
+end
+
+referee=Agenda.newReferee({ui=var_0_3,encode=function(text)return u8(text)end,
+ message=function(text)sampAddChatMessage('{8c8c8c}AdminGT CBF: {FFFFFF}'..text,-1)end,
+ send=function(command)return sampSendChat(command)end,
+ canUse=function()return modEnabled and hudUI.settings.Mode=='cbf' and isSampAvailable()end,
+ beforeDialog=function()hudUI.closeCursor(true);main_window_state.v=false;F11:reset()end})
+function hudUI.setMode(mode)
+	if mode~='admin'and mode~='cbf'then return false end
+	if not hudUI.save({Mode=mode})then return false end
+	keybinds:setContext(mode)
+	hudUI.closeCursor(true);hudUI.cancelEdit();referee:cancel();referee.logWindow.v=false
+	pendingTargets={};lastObservationCommand=nil;countdown=nil;vidaConfirm=nil
+	if referee.state.expulsion1 and referee.state.expulsion1~=''then referee.queueHeld=true end
+	if mode=='cbf'then
+		referee:init()
+		if privateRuntime then privateRuntime:setModEnabled(false)end
+	elseif privateRuntime then privateRuntime:setModEnabled(modEnabled)end
+	eventMessage('Modo '..mode:upper()..' ativado.')
+	return true
 end
 
 local function eventDirectory()
@@ -1705,6 +1742,8 @@ agenda = Agenda.new(var_0_3, tostring, {
 	end
 })
 
+agenda.onReleaseCursor=function()hudUI.closeCursor(true)end
+
 -- Confere os envios em andamento sem travar o jogo.
 local function processEventUploads()
 	if #eventPrint.jobs == 0 and #eventPrint.pending == 0 and not eventPrint.dirty then return end
@@ -1841,7 +1880,7 @@ local function processAdminKeys()
 	local numpadEnter=pressed[0x100D]
 	ipLookup.numpadEnter=false
 
-	if not voiceFocused or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or interfaceInputActive(sampIsChatInputActive)
+	if not voiceFocused or main_window_state.v or cf.window.v or forum:isOpen() or (agenda:isOpen() and not hudUI.cursor) or (referee and(referee:busy()or referee.logWindow.v)) or interfaceInputActive(sampIsChatInputActive)
 		or interfaceInputActive(sampIsDialogActive)
 		or interfaceInputActive(isSampfuncsConsoleActive)
 		or interfaceInputActive(isPauseMenuActive) then
@@ -1864,7 +1903,7 @@ local function processAdminKeys()
 		return
 	end
 
-	if pressed[0x58] and modEnabled and modules.Hud and not printShare.viewer.v and not printShare.cursor then
+	if pressed[0x58] and modEnabled and(modules.Hud or(agenda.enabled and agenda.window.v))and not printShare.viewer.v and not printShare.cursor then
 		if hudUI.editor.v then hudUI.cancelEdit()else hudUI.toggleCursor()end
 		queueClearHold=nil;F11:reset();return
 	end
@@ -1877,6 +1916,19 @@ local function processAdminKeys()
 	end
 	if printShare.viewer.v or printShare.cursor then queueClearHold = nil; return end
 
+	if hudUI.settings.Mode=='cbf'then
+		if pressed[112]then referee:request('warning');return end
+		if pressed[113]then referee:request('ball_here');return end
+		if pressed[114]then referee:request('ball_middle');return end
+		if pressed[115]then referee:request('pi_a');return end
+		if pressed[116]then referee:request('pi_b');return end
+		if pressed[117]then referee:request('yellow');return end
+		if pressed[118]then referee:request('red');return end
+		if pressed[119]then referee:request('goal_a');return end
+		if pressed[120]then referee:request('goal_b');return end
+		if pressed[121]then referee:request('teams');return end
+		return -- Administrative punishment shortcuts do not run in refereeing mode.
+	end
 	-- Numpad *: soltar antes de 5 s olha a proxima denuncia; segurar 5 s zera a fila.
 	if physicalReader then
 		local now = getGameTimer()
@@ -2032,7 +2084,7 @@ local function drawModHud()
 	if not modEnabled or not modules.Hud or isPauseMenuActive() or type(renderCreateFont) ~= "function" then return end
 	-- Fora do print de evento.
 	if eventPrint.hideHud or printShare.capturing then return end
-	hudUI.hits={}
+	hudUI.hits={cbf={}}
 	local sw, sh = getScreenResolution()
 	local size = math.max(5,math.floor(math.max(7, math.min(10, math.floor(sh / 110 + 0.5)))*hudUI.settings.Scale/100+0.5))
 	if not hudFont or hudFontSize ~= size then
@@ -2049,7 +2101,7 @@ local function drawModHud()
 	local fontHeight = type(renderGetFontDrawHeight) == "function" and renderGetFontDrawHeight(hudFont) or math.ceil(size * 1.4)
 	if type(fontHeight) ~= "number" or fontHeight <= 0 then fontHeight = math.ceil(size * 1.4) end
 	-- Keep readable bounds when large system fonts and user scaling combine.
-	local maxFontHeight=math.max(16,math.floor(sh/28))
+	local maxFontHeight=math.max(16,math.floor(sh/(hudUI.settings.Mode=='cbf'and 35 or 28)))
 	local actual=hudUI.fontActual or size
 	while fontHeight>maxFontHeight and actual>5 do
 		local reduced=math.max(5,math.min(actual-1,math.floor(actual*maxFontHeight/fontHeight)))
@@ -2191,6 +2243,19 @@ local function drawModHud()
 		local keys=keybinds:hudLabel(id):gsub('Num','N'):gsub(' / ','/')
 		dock[#dock+1]={keys,label,color or white}
 	end
+	if hudUI.settings.Mode=='cbf'then
+		add('cbf_warning','Advertencia')
+		add('cbf_here','Bola aqui')
+		add('cbf_middle','Bola meio')
+		add('cbf_pi_a','PI A')
+		add('cbf_pi_b','PI B')
+		add('cbf_yellow','Amarelo')
+		add('cbf_red','Vermelho')
+		add('cbf_goal_a','Gol A')
+		add('cbf_goal_b','Gol B')
+		add('cbf_teams','Times')
+		add('media','Print/Voz');add('toggle','Liga mod');add('hudcursor','Cursor')
+	else
 	add('tapa','Tapa');add('ad','Aviso')
 	add('slaprt','Slap RT');add('countdown','Contagem')
 	add('notice','Lendo RPT');add('vida',vidaArmed and 'CONFIRMAR' or 'Vida 0 (2x)',vidaArmed and warn or white)
@@ -2202,6 +2267,7 @@ local function drawModHud()
 	if privateRuntime then
 		local private=privateRuntime:shortcut({label=function(_,id)return keybinds:hudLabel(id):gsub('Num','N'):gsub(' / ','/')end})
 		if private then dock[#dock+1]={private[1],'AutoOlhar',white} end
+	end
 	end
 	local gap=math.max(6,math.floor(line*0.7))
 	local dockPadding=math.max(4,math.floor(line*0.4))
@@ -2280,7 +2346,40 @@ local function drawModHud()
 	local displayVersion='v'..require('lib.BulletTrack.github_source').version
 	local autoState=privateRuntime and privateRuntime:hudRow(watchedPlayerId,good,warn) or nil
 	if autoState and not modules.AutoOlhar then autoState={'AutoOlhar','DESATIVADO',warn}end
-	if discreet then
+	if hudUI.settings.Mode=='cbf' then
+		local match=referee.state
+		push('header',{},math.max(cardRow,titleHeight)+5);rule()
+		copy('ARBITRAGEM',muted)
+		local half=math.floor((cardInner-columnGap)/2)
+		local a=wrap(match.teamA~=''and match.teamA or'Torcida A',half,2)
+		local b=wrap(match.teamB~=''and match.teamB or'Torcida B',half,2)
+		push('cbfteams',{a,b},math.max(#a,#b)*cardRow)
+		push('cbfscore',{tostring(match.scoreA)..'   x   '..tostring(match.scoreB)},math.max(cardRow,titleHeight)+6)
+		local configured=referee:configured()
+		local pending=match.expulsion1 and match.expulsion1~=''
+		local available=not referee:busy()and not pending
+		local function buttons(items)
+			push('cbfbuttons',items,cardRow+7)
+		end
+		buttons({{'Estadio: '..match.city:upper(),'city',muted,available},{'Editar times','teams',accent,available}})
+		rule()
+		buttons({{'Bola aqui','ball_here',white,available},{'Bola meio','ball_middle',white,available}})
+		buttons({{'PI / '..(match.teamA~=''and match.teamA or'A'),'pi_a',white,configured and available},{'PI / '..(match.teamB~=''and match.teamB or'B'),'pi_b',white,configured and available}})
+		buttons({{'Amarelo','yellow',warn,configured and available},{'Vermelho','red',bad,configured and available}})
+		buttons({{'Gol / '..(match.teamA~=''and match.teamA or'A'),'goal_a',good,configured and available},{'Gol / '..(match.teamB~=''and match.teamB or'B'),'goal_b',good,configured and available}})
+		buttons({{'Advertencia','warning',warn,available},{'Corrigir placar','score',muted,configured and available}})
+		if pending then
+			copy('EXPULSAO '..(referee.queueHeld and'PAUSADA'or'EM ENVIO'),warn)
+			if referee.queueHeld then buttons({{'Retomar expulsao','resume',warn,true},{'Cancelar fila','dropPending',muted,true}})end
+		end
+		rule()
+		local recent=referee:recent(2)
+		for _,entry in ipairs(recent)do copy(entry.at:sub(-8)..' / '..entry.kind..' / '..(entry.command~=''and entry.command or(entry.teamA..' '..entry.scoreA..' x '..entry.scoreB..' '..entry.teamB)),muted,3)end
+		if #recent==0 then copy('Defina os times antes de apitar.',muted,3)end
+		copy(referee.status,muted,3)
+		buttons({{'LOG','log',accent,true},{'Configuracoes','config',muted,true}})
+		copy(keybinds:hudLabel('hudcursor')..': cursor / arraste o cabecalho',muted,3)
+	elseif discreet then
 		push('discreet',{displayVersion},cardRow+3)
 		if autoState then pair(autoState[1],autoState[2],autoState[3])end
 	else
@@ -2393,9 +2492,23 @@ local function drawModHud()
 			titleText('AdminGT',left+12,cursor,cardInner-measure('ADMIN')-versionWidth-48,white)
 			local brandWidth=type(renderGetFontDrawTextLength)=='function' and renderGetFontDrawTextLength(hudTitleFont,'AdminGT')or measure('AdminGT')*(size+2)/size
 			text(displayVersion,left+18+brandWidth,cursor+1,muted)
-			local label='ADMIN';local w=measure(label)+12
+			local label=hudUI.settings.Mode=='cbf'and'CBF'or'ADMIN';local w=measure(label)+12
 			rounded(right-w,cursor-2,w,line+5,5,0xFF284451)
 			text(label,right-w+6,cursor,accent)
+		elseif step.kind=='cbfteams' then
+			for index,value in ipairs(data[1])do text(value,left,cursor+(index-1)*cardRow,white)end
+			for index,value in ipairs(data[2])do text(value,right-measure(value),cursor+(index-1)*cardRow,white)end
+		elseif step.kind=='cbfscore' then
+			local w=type(renderGetFontDrawTextLength)=='function'and renderGetFontDrawTextLength(hudTitleFont,data[1])or measure(data[1])
+			titleText(data[1],left+math.max(0,(cardInner-w)/2),cursor,cardInner,white)
+		elseif step.kind=='cbfbuttons' then
+			local cell=math.floor((cardInner-columnGap)/2)
+			for index,button in ipairs(data)do
+				local bx=left+(index-1)*(cell+columnGap)
+				rounded(bx,cursor-1,cell,cardRow+3,4,button[4]and 0xFF2B3946 or 0xFF222A33)
+				text(fit(button[1],cell-10),bx+5,cursor+1,button[4]and button[3]or muted)
+				hudUI.hits.cbf[#hudUI.hits.cbf+1]={x=bx,y=cursor-1,w=cell,h=cardRow+3,action=button[2],enabled=button[4]}
+			end
 		elseif step.kind=='rule' then
 			renderDrawBox(left,cursor+math.floor(step.height/2),cardInner,1,0x305C6D7C)
 		elseif step.kind=='text' then text(data[1],left,cursor,data[2])
@@ -2463,7 +2576,7 @@ function main()
 	Register_CMD()
 	updater.canReload=function()
 		return not eventPrint.busy and not eventPrint.state and #eventPrint.jobs==0 and #eventPrint.pending==0
-			and watchedPlayerId==nil and not hudUI.cursor and not hudUI.editor.v and not voice.record and not voice.upload and not voice.download and not voice.playing
+			and watchedPlayerId==nil and not referee:busy()and not hudUI.cursor and not hudUI.editor.v and not voice.record and not voice.upload and not voice.download and not voice.playing
 			and not printShare.capturing and not printShare.upload and not forum.active and not forum.network and not gradeCF.active
 	end
 	if AdminGTLoader and not AdminGTLoader.healthy() then error("Falha ao confirmar versao no loader.ini") end
@@ -2479,7 +2592,10 @@ function main()
 		processAdminRuntime()
 		processObsBridge()
 		processEventUploads()
+		hudUI.syncAgendaCursor()
 		agenda:update()
+		local cbfOk,cbfError=pcall(referee.update,referee)
+		if not cbfOk then referee:cancel();if referee.lastError~=tostring(cbfError)then referee.lastError=tostring(cbfError);print("[AdminGT CBF] "..referee.lastError)end end
 		updater:poll()
 		local updateNotice=updater:takeNotice()
 		if updateNotice then print("[AdminGT Update] "..updateNotice);eventMessage(updateNotice) end
@@ -2492,7 +2608,7 @@ function main()
 
 		local connected = isSampAvailable()
 		local voiceEnabled = connected and modEnabled and modules.Voice
-		local canUseF11 = connected and modEnabled and voiceFocused and not hudUI.cursor and not hudUI.editor.v and not main_window_state.v and not cf.window.v and not forum:isOpen() and not agenda:isOpen()
+		local canUseF11 = connected and modEnabled and voiceFocused and not hudUI.cursor and not hudUI.editor.v and not referee:busy()and not referee.logWindow.v and not main_window_state.v and not cf.window.v and not forum:isOpen() and not agenda:isOpen()
 			and not printShare.viewer.v and not printShare.cursor and not eventPrint.busy and not printShare.capturing
 			and not interfaceInputActive(sampIsChatInputActive) and not interfaceInputActive(sampIsDialogActive)
 			and not interfaceInputActive(isSampfuncsConsoleActive) and not interfaceInputActive(isPauseMenuActive)
@@ -2513,8 +2629,8 @@ function main()
 		end
 		local showPrint = connected and modEnabled and modules.PrintShare and not printShare.capturing and not eventPrint.hideHud
 			and (printShare.viewer.v or #printShare.notice > 0)
-		var_0_3.Process = hudUI.cursor or hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or showPrint or (agenda.enabled and agenda.window.v and not eventPrint.hideHud and not printShare.capturing)
-		var_0_3.ShowCursor = hudUI.cursor or hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or (showPrint and (printShare.cursor or printShare.viewer.v)) or false
+		var_0_3.Process = referee.logWindow.v or hudUI.cursor or hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or showPrint or (agenda.enabled and agenda.window.v and not eventPrint.hideHud and not printShare.capturing)
+		var_0_3.ShowCursor = referee.logWindow.v or hudUI.cursor or hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or (showPrint and (printShare.cursor or printShare.viewer.v)) or false
 		var_0_3.DisableInput = not var_0_3.ShowCursor
 		_, ID = sampGetPlayerIdByCharHandle(PLAYER_PED)
 		cf.localId = ID
@@ -2533,6 +2649,7 @@ end
 
 function var_0_3.OnDrawFrame()
 	cf:draw()
+	referee:drawLog()
 	forum:draw()
 	if not eventPrint.hideHud and not printShare.capturing then agenda:draw() end
 	local var_2_0, var_2_1 = getScreenResolution()
@@ -2567,7 +2684,7 @@ function var_0_3.OnDrawFrame()
 		keybinds:draw(var_0_3,SaveToINI)
 		var_0_3.TextUnformatted("Filtro de RPT: "..rptFilter.mode:upper().." | /agt rpt todos | /agt rpt cf")
 		if var_0_3.CollapsingHeader("Agenda CF e atualizacoes") then
-			var_0_3.TextUnformatted("/agt cf: cursor do painel compacto | Expandir: lista da semana")
+			var_0_3.TextUnformatted("/agt cf: mostrar/ocultar agenda | X move os dois paineis")
 			var_0_3.PushTextWrapPos(0)
 			var_0_3.TextUnformatted(u8(agenda.status))
 			var_0_3.TextUnformatted(u8(updater:statusText()))
@@ -2853,6 +2970,8 @@ function Register_CMD()
 			eventMessage(observedPlayer and ('Historico do alvo '..(hudUI.expanded and 'expandido.' or 'recolhido.'))or 'Entre no /olhar para ver o historico do alvo.')
 			return
 		end
+		if args:lower()=='modo admin'or args:lower()=='modo cbf'then hudUI.setMode(args:lower():sub(6));return end
+		if args:lower()=='cbf log'and hudUI.settings.Mode=='cbf'then referee:request('log');return end
 		if rptFilter.command(args) then return end
 		if args:lower()=="modotiro" then
 			setShootingMode(not shootingMode)
@@ -2864,8 +2983,10 @@ function Register_CMD()
 		if args:lower() == "forum" then forum:open();return end
 		if args:lower()=="cf" or args:lower()=="cf expandir" then
 			if not modEnabled then eventMessage("Ative o mod com "..keybinds:label("toggle").." antes de abrir a agenda.");return end
-			if not modules.AgendaCF then setModuleEnabled("AgendaCF",true) end
-			agenda:open(args:lower()=="cf expandir");return
+			local disabled=not modules.AgendaCF
+			if disabled then setModuleEnabled('AgendaCF',true)end
+			if args:lower()=='cf expandir'then agenda:open(true)elseif disabled then agenda:open(false)else agenda:toggle()end
+			hudUI.syncAgendaCursor();return
 		end
 		if args:lower()=="update" then
 			if not modules.ModUpdates then eventMessage("Ative Atualizacao automatica em /agt config.");return end

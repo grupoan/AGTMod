@@ -48,23 +48,33 @@ local Bindings={};Bindings.__index=Bindings
 local NUMPAD_ENTER=0x100D
 local definitions={
  {'toggle','Ligar / desligar o mod',{0x2E,0}},
- {'tapa','Aplicar /tapa',{0x31,0x61}},
- {'slaprt','Aplicar /slaprt',{0x32,0x62}},
- {'notice','Avisar no @ que esta lendo RPT',{0x33,0x63}},
- {'antirt','Aplicar /antirt',{0x34,0x64}},
- {'slap','Aplicar /slap',{0x35,0x65}},
- {'testert','Aplicar /testert',{0x36,0x66}},
- {'ad','Aviso /ad com nick',{0x37,0x67}},
- {'countdown','Contagem /ad de 10 ate 0',{0x38,0x68}},
- {'vida','Aplicar /vida (confirmar duas vezes)',{0x39,0x69}},
- {'olhar','Olhar jogador selecionado',{0x30,0x60}},
- {'olharoff','Sair do /olhar',{0xBE,0x6E}},
- {'report','Proximo RPT / segurar: zerar fila',{0x6A,0}},
- {'event','Print e AD de inicio / fim',{0x6F,0}},
- {'ip','Consultar IP do jogador',{NUMPAD_ENTER,0}},
+ {'tapa','Aplicar /tapa',{0x31,0x61},'admin'},
+ {'slaprt','Aplicar /slaprt',{0x32,0x62},'admin'},
+ {'notice','Avisar no @ que esta lendo RPT',{0x33,0x63},'admin'},
+ {'antirt','Aplicar /antirt',{0x34,0x64},'admin'},
+ {'slap','Aplicar /slap',{0x35,0x65},'admin'},
+ {'testert','Aplicar /testert',{0x36,0x66},'admin'},
+ {'ad','Aviso /ad com nick',{0x37,0x67},'admin'},
+ {'countdown','Contagem /ad de 10 ate 0',{0x38,0x68},'admin'},
+ {'vida','Aplicar /vida (confirmar duas vezes)',{0x39,0x69},'admin'},
+ {'olhar','Olhar jogador selecionado',{0x30,0x60},'admin'},
+ {'olharoff','Sair do /olhar',{0xBE,0x6E},'admin'},
+ {'report','Proximo RPT / segurar: zerar fila',{0x6A,0},'admin'},
+ {'event','Print e AD de inicio / fim',{0x6F,0},'admin'},
+ {'ip','Consultar IP do jogador',{NUMPAD_ENTER,0},'admin'},
  {'media','Print / segurar para audio',{0x7A,0}},
  {'cursor','Cursor de notificacao / fechar imagem',{0x7B,0}},
  {'hudcursor','Cursor do painel (ligar / desligar)',{0x58,0}},
+ {'cbf_warning','CBF: Advertencia',{97,49},'cbf',{112}},
+ {'cbf_here','CBF: Bola aqui',{98,50},'cbf',{113}},
+ {'cbf_middle','CBF: Bola meio',{99,51},'cbf',{114}},
+ {'cbf_pi_a','CBF: PI A',{100,52},'cbf',{115}},
+ {'cbf_pi_b','CBF: PI B',{101,53},'cbf',{116}},
+ {'cbf_yellow','CBF: Amarelo',{102,54},'cbf',{117}},
+ {'cbf_red','CBF: Vermelho',{103,55},'cbf',{118}},
+ {'cbf_goal_a','CBF: Gol A',{104,56},'cbf',{119}},
+ {'cbf_goal_b','CBF: Gol B',{105,57},'cbf',{120}},
+ {'cbf_teams','CBF: Times',{96,48},'cbf',{121}},
 }
 local names={[0]='Sem tecla',[9]='Tab',[13]='Enter',[32]='Espaco',[33]='Page Up',[34]='Page Down',
  [35]='End',[36]='Home',[37]='Esquerda',[38]='Cima',[39]='Direita',[40]='Baixo',[45]='Insert',[46]='Delete',
@@ -89,22 +99,30 @@ local function parse(value)
  return {a,b}
 end
 function Gesture.newBindings()
- local self=setmetatable({entries={},byId={},pairs={},values={},eventDown={},pulse={},actionDown={},status=''},Bindings)
- for _,def in ipairs(definitions)do self:add(def[1],def[2],def[3],def[3])end
+ local self=setmetatable({entries={},byId={},pairs={},values={},eventDown={},pulse={},actionDown={},status='',context='admin'},Bindings)
+ for _,def in ipairs(definitions)do self:add(def[1],def[2],def[3],def[5]or def[3],def[4])end
  return self
 end
-function Bindings:add(id,label,defaults,legacy)
+local function keyConflict(a,b)return not a.context or not b.context or a.context==b.context end
+function Bindings:add(id,label,defaults,legacy,context)
  if self.byId[id]then return end
- local entry={id=id,label=label,defaults={defaults[1]or 0,defaults[2]or 0},legacy=legacy or defaults}
+ local entry={id=id,label=label,defaults={defaults[1]or 0,defaults[2]or 0},legacy=legacy or defaults,context=context}
  self.entries[#self.entries+1]=entry;self.byId[id]=entry
 end
 function Bindings:load(values,extra)
- for _,entry in ipairs(extra or{})do self:add(entry.id,entry.label,entry.defaults,entry.legacy)end
+ for _,entry in ipairs(extra or{})do self:add(entry.id,entry.label,entry.defaults,entry.legacy,entry.context or'admin')end
  self.values=type(values)=='table'and values or{}
  local used={}
  for _,entry in ipairs(self.entries)do
   local pair=parse(self.values[entry.id])or{unpack(entry.defaults)}
-  for slot=1,2 do local code=pair[slot];if code~=0 then if used[code]then pair[slot]=0 else used[code]=entry.id end end end
+  for slot=1,2 do
+   local code=pair[slot]
+   if code~=0 then
+    local conflict=false
+    for _,owner in ipairs(used[code]or{})do if keyConflict(entry,owner)then conflict=true;break end end
+    if conflict then pair[slot]=0 else used[code]=used[code]or{};used[code][#used[code]+1]=entry end
+   end
+  end
   self.pairs[entry.id]=pair;self.values[entry.id]=packed(pair)
  end
 end
@@ -136,6 +154,11 @@ function Bindings:hudLabel(id)
  return short(a)..' / '..short(b)
 end
 function Bindings:resetInput()self.eventDown={};self.pulse={};self.actionDown={}end
+function Bindings:setContext(context)
+ context=context=='cbf'and'cbf'or'admin'
+ if self.context==context then return false end
+ self.context=context;self:resetInput();self.releaseContext=true;return true
+end
 function Bindings:down(id,state)
  local pair=self.pairs[id]or{0,0}
  return pair[1]~=0 and state[pair[1]]or pair[2]~=0 and state[pair[2]]or false
@@ -171,19 +194,24 @@ function Bindings:sample(physical,edge)
   else actual[code]=self.eventDown[code]or false;if edge then local value=edge(code);edges[code]=value==true or(type(value)=='number'and value~=0)end end
  end
  local pressed,held,any={},{},false
+ for _,down in pairs(actual)do any=any or down end
+ local releasing=self.releaseContext
  for _,entry in ipairs(self.entries)do
+  if not entry.context or entry.context==self.context then
   local down=self:down(entry.id,actual);local pulse=self:down(entry.id,self.pulse)or self:down(entry.id,edges)
-  local fire=(down and not self.actionDown[entry.id])or(pulse and not self.actionDown[entry.id])
+  local fire=not releasing and((down and not self.actionDown[entry.id])or(pulse and not self.actionDown[entry.id]))
   self.actionDown[entry.id]=down;any=any or down
   for _,code in ipairs(entry.legacy)do if code~=0 then pressed[code]=fire or false;held[code]=down end end
+  else self.actionDown[entry.id]=false end
  end
+ if releasing and not any then self.releaseContext=false end
  self.pulse={};return pressed,held,any
 end
 function Bindings:apply(save)
  local pending=self.pending;if not pending then return false end;self.pending=nil
  local pair=self.pairs[pending.id];if not pair then return false end
  if pending.code~=0 then for _,entry in ipairs(self.entries)do for slot=1,2 do
-  if self.pairs[entry.id][slot]==pending.code and(entry.id~=pending.id or slot~=pending.slot)then
+  if keyConflict(entry,self.byId[pending.id])and self.pairs[entry.id][slot]==pending.code and(entry.id~=pending.id or slot~=pending.slot)then
    self.status='Tecla ja usada em '..entry.label..'. Escolha outra.';return false
   end
  end end end
@@ -203,6 +231,7 @@ function Bindings:draw(ui,save)
  ui.PushTextWrapPos(0);ui.TextUnformatted('Clique em uma tecla da funcao e pressione a nova. Cada funcao aceita duas alternativas.');ui.TextUnformatted(self.status);ui.PopTextWrapPos()
  ui.BeginChild('agt_keybindings',ui.ImVec2(0,235),true)
  for _,entry in ipairs(self.entries)do
+  if not entry.context or entry.context==self.context then
   ui.TextUnformatted(entry.label)
   for slot=1,2 do
    local waiting=self.waiting and self.waiting.id==entry.id and self.waiting.slot==slot
@@ -211,6 +240,7 @@ function Bindings:draw(ui,save)
    if slot==1 then ui.SameLine()end
   end
   ui.Separator()
+  end
  end
  ui.EndChild()
  if ui.Button('Restaurar teclas padrao')then self.pending=nil;self.waiting=nil;self.restoreRequested=true end

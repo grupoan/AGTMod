@@ -18,7 +18,7 @@ local function new(settings)
  local env=setmetatable({var_0_3=ui,var_0_5={HudSettings=settings or{}},cf={},
   cleanPlayerText=function(v)return tostring(v or''):gsub('{%x+}',''):gsub('[%c]',' ')end,
   rptFilter={mode='todos',isRed=function(v)return v=='0xFF0000AA'end},
-  main_window_state={v=false},keybinds={resetInput=function()end,hudLabel=function()return 'X'end},F11={reset=function()end},
+  main_window_state={v=false},keybinds={resetInput=function()end,setContext=function()end,hudLabel=function()return 'X'end},F11={reset=function()end},
   modEnabled=true,modules={Hud=true},eventPrint={},printShare={},
   getScreenResolution=function()return 800,600 end,u8=function(s)return s end,
   SaveToINI=function()calls.saves=calls.saves+1;return not calls.fail end,

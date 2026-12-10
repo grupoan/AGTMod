@@ -72,3 +72,12 @@ Créditos do script base: Dima_Fax. Integrações e manutenção: projeto AdminG
 O código público não contém a implementação das funções pessoais. A presença de um módulo local compatível disponibiliza sua opção; sem esse arquivo, a opção e seus atalhos ficam desativados, inclusive quando um INI antigo os habilitava. O pacote e o atualizador não distribuem nem substituem esse arquivo. O histórico de RPTs e a tecla * para selecionar uma denúncia manualmente funcionam no pacote público.
 
 O módulo local é ignorado pelo Git e é recusado pelo montador de releases. A versão 2.5.2 foi testada com e sem o módulo, incluindo configurações antigas e preservação da leitura manual.
+
+
+## Arbitragem CBF e cursor compartilhado (3.1.0)
+
+Use `/agt modo cbf` para o painel de arbitragem e `/agt modo admin` para voltar. Numpad 0 define os nomes reais das torcidas; 1 dá advertência, 2/3 controlam a bola, 4/5 enviam PI, 6/7 aplicam amarelo/vermelho e 8/9 registram gols. As duas teclas de cada função podem ser alteradas no menu, separadamente por modo. Cartões e gols pedem o ID e mostram confirmação antes do envio.
+
+Dois amarelos ou vermelho anunciam a expulsão e enviam `/spawn ID jogador expulso`, com espaçamento entre os comandos e nova conferência do nick. O botão LOG mostra os registros diários em `%LOCALAPPDATA%\AdminGT\CBF`, junto da partida salva. Filas de expulsão interrompidas precisam de retomada explícita após conferir o servidor. `/agt cf` mostra/oculta a agenda; X permite clicar e arrastar tanto a agenda quanto a HUD principal.
+
+Detalhes e atalhos: [atualização 3.1.0](docs/update-3.1.0.md).
