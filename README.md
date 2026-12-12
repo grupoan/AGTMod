@@ -2,6 +2,8 @@
 
 Agenda semanal e atualizações da **versão normal** do mod de administração para GTA Torcidas / MoonLoader.
 
+Na **3.2.0**, o menu de admins reúne responsáveis por RPT, segunda opinião, recados e perfis na nuvem. A CBF compartilha partidas por estádio, e o R2 recebe sua configuração pela API ao conectar. [Detalhes da atualização 3.2.0](docs/update-3.2.0.md).
+
 Na **3.1.4**, `/agt admins` mostra uma lista compacta dos admins usando o mod, versoes, modo e voz, alem de confirmacoes do ultimo audio por HTTPS. A API esta em `https://agtmod-api.vercel.app`, implantada na Vercel com Upstash Redis; o codigo fica em [`services/admin-online`](services/admin-online/README.md). Essa funcao requer `config/BulletTrack/AdminOnline.ini`, incluido no pacote privado completo. Quem atualizar pelo comando precisa receber esse INI uma vez; o fluxo de audio existente continua funcionando enquanto o servico nao estiver configurado. [Detalhes da atualizacao](docs/update-3.1.4.md).
 
 Na **3.1.3**, o chat administrativo destaca mencoes ao seu nick e palavras configuradas, com aviso na tela e som opcional. `/agt config` > **Mencoes no @ e torcida** configura apelido, palavras e sigla da torcida. RPTs contra sua propria torcida ficam ocultos do chat, fila, historico e leituras, reconhecendo variantes de prefixo como `[TOMA]`, `TOMA_` e `TOMA]`. Confira a torcida detectada, especialmente se seu nick usa uma tag de cargo. [Detalhes da atualizacao 3.1.3](docs/update-3.1.3.md).
@@ -89,3 +91,9 @@ Detalhes e atalhos: [atualização 3.1.0](docs/update-3.1.0.md).
 Na 3.1.1, o botao **Encerrar jogo** (ou `/agt cbf encerrar`) confirma e anuncia o placar final, preserva o resultado e os cartoes no LOG e marca a partida como encerrada. Definir os times inicia outra partida. Expulsoes pendentes devem ser concluidas ou canceladas antes de encerrar.
 
 Na 3.1.2, o encerramento envia um resumo automatico no /asaycbf: gols, autores registrados, cartoes, advertencias e expulsos. Os comandos completos respeitam 127 caracteres e um intervalo minimo de 2 segundos. Estatisticas ficam salvas por partida; /agt cbf resumo solicita retomada ou reenvio com confirmacao. O painel permite cancelar o restante. [Detalhes da atualizacao 3.1.2](docs/update-3.1.2.md).
+
+## Equipe conectada e CBF compartilhada (3.2.0)
+
+`/agt admins` reúne a lista de admins, responsáveis por RPT, segunda opinião, recados com confirmação de leitura, perfis de configuração e partidas CBF por estádio. Atalhos de comando: `/agt equipe`, `/agt ajuda`, `/agt recados` e `/agt perfis`. A reserva de RPT considera o denunciado e mantém o bloqueio da própria torcida. Perfis usam um código individual para vincular computadores e não incluem credenciais nem módulos privados.
+
+O R2 é configurado pela API ao conectar, a partir das cinco variáveis `R2_*` da Vercel. Os novos pacotes precisam de `config/BulletTrack/AdminOnline.ini`, fornecido privadamente, e dispensam o arquivo de chaves do R2. Redis permanece exclusivo da API. A CBF sincroniza placar, cartões e estatísticas com revisão atômica; somente o autor executa comandos no jogo. [Funcionamento, instalação e validação da 3.2.0](docs/update-3.2.0.md).

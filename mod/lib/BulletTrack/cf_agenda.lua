@@ -352,6 +352,19 @@ function Referee:commit(kind,command,changes,detail)
  self:accumulate(nextState,kind,command,detail)
  if kind=='ENCERRAMENTO'then nextState.summaryPending='1';nextState.summaryIndex='1';nextState.summaryUncertain=''end
  nextState.sequence=old.sequence+1;nextState.pending=command or kind
+ if self.sharedCommit and not self.sharedApplying and kind~='ESTADIO'and kind~='BOLA'and kind~='PI'then
+  self.sharedPending=true;local approvedChanges=refereeCopy(changes or{});local completed=false
+  local function done(result)
+   if completed then return end;completed=true;self.sharedPending=false
+   if not result.ok then self.sharedRequest=nil;self:notice('Acao nao confirmada na API: '..tostring(result.code or'falha'));return end
+   self.sharedApplying=true;local ok=self:commit(kind,command,approvedChanges,detail);self.sharedApplying=false
+   if ok then self.sharedRevision=result.revision end
+   if self.sharedResult then self.sharedResult(ok)end
+  end
+  local ok,accepted=pcall(self.sharedCommit,kind,command,nextState,detail,done,approvedChanges)
+  if not ok or not accepted then self.sharedPending=false;return self:notice('Nao foi possivel sincronizar a acao CBF.')end
+  return true
+ end
  if not self:_record('PREPARADO',kind,command,nextState,detail)then return self:notice('LOG indisponivel. Nenhum comando foi enviado.')end
  if not self:_save(nextState)then
   self:_record('FALHA',kind,command,old,'Falha ao salvar a partida; nenhum envio.')
@@ -379,7 +392,7 @@ end
 function Referee:cancel()
  self.pendingAction=nil;self.dialog=nil;self.nextDialog=nil
 end
-function Referee:busy()return self.pendingAction~=nil or self.dialog~=nil or self.nextDialog~=nil end
+function Referee:busy()return self.sharedPending==true or self.pendingAction~=nil or self.dialog~=nil or self.nextDialog~=nil end
 function Referee:request(action)
  if not refereeActions[action]or self:busy()then return false end
  if self.state.expulsion1 and self.state.expulsion1~=''and action~='resume'and action~='dropPending'and action~='log'then return self:notice('Conclua a expulsao pendente antes de outra acao.')end

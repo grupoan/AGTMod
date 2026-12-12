@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(75)
-script_version("3.1.4")
+script_version_number(76)
+script_version("3.2.0")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -77,7 +77,7 @@ local moduleOptions = {
 	{"ModUpdates", "Atualizacao automatica pelo GitHub"},
 	{"PrintShare", "Compartilhar e receber prints"},
 	{"Voice", "Mensagens de voz no @ (segurar tecla de midia)"},
-	{"OnlineAdmins", "Admins online e entrega de audio (/agt admins)"},
+	{"OnlineAdmins", "Admins online e equipe (/agt admins)"},
 	{"RptReread", "Reler RPT do jogador em /olhar"},
 	{"AdminMentions", "Alertas de mencoes no chat @"},
 	{"AdminKeys", "Atalhos administrativos (teclas configuraveis)"},
@@ -91,6 +91,7 @@ local var_0_5 = var_0_1.load({
 	Modules = defaultModules,
 	VoiceSettings = {ActivationRevision = 0},
 	Keybinds = {},
+	TeamIdentity = {Key=""},
 	HudSettings = {Scale=100,X=100,Y=20,Discreet=true},
 	AdminMentions = {Sound=true,Keywords="ajuda; urgente; cf",Alias=""},
 	ReportAffiliation = {Clan=""},
@@ -470,6 +471,144 @@ end
 
 
 
+-- Shared team workflow; credentials and private modules are never cloud profiles.
+adminTeam={epoch=0,publicKeys={}}
+for key in ('toggle tapa slaprt notice antirt slap testert ad countdown vida olhar olharoff report event ip media cursor hudcursor cbf_warning cbf_here cbf_middle cbf_pi_a cbf_pi_b cbf_yellow cbf_red cbf_goal_a cbf_goal_b cbf_teams'):gmatch('%S+')do adminTeam.publicKeys[key]=true end
+var_0_5.TeamIdentity=type(var_0_5.TeamIdentity)=='table'and var_0_5.TeamIdentity or{}
+function adminTeam.identity()
+ local key=var_0_5.TeamIdentity.Key
+ if type(key)=='string'and#key==64 and key:match('^%x+$')then return key:lower()end
+ if adminTeam.identityRetry and os.time()<adminTeam.identityRetry then return end
+ adminTeam.identityRetry=os.time()+30
+ local a,b=VoiceMessage.onlineId(),VoiceMessage.onlineId();if not a or not b then return end
+ var_0_5.TeamIdentity.Key=a..b
+ local ok,saved=pcall(SaveToINI);if not ok or saved==false then var_0_5.TeamIdentity.Key=nil;return end
+ return a..b
+end
+function adminTeam.copy(t)local out={};for k,v in pairs(t or{})do out[k]=v end;return out end
+function adminTeam.capture()
+ local snapshot={schema=1,modules={},keys={},hud={},agenda={}}
+ for _,option in ipairs(moduleOptions)do if option[1]~='AutoOlhar'then snapshot.modules[option[1]]=modules[option[1]]==true end end
+ for key in pairs(adminTeam.publicKeys)do snapshot.keys[key]=keybinds.values[key]end
+ for _,key in ipairs{'Scale','X','Y','Discreet','Mode'}do snapshot.hud[key]=hudUI.settings[key]end
+ for _,key in ipairs{'compactX','compactY','expandedX','expandedY'}do local n=tonumber(agenda.settings and agenda.settings[key]);if n and n==n then snapshot.agenda[key]=n end end
+ return snapshot
+end
+function adminTeam.apply(snapshot)
+ if type(snapshot)~='table'or snapshot.schema~=1 then return false,'Perfil invalido.'end
+ for key in pairs(snapshot)do if not({schema=true,modules=true,keys=true,hud=true,agenda=true})[key]then return false,'Campo de perfil nao permitido.'end end
+ for _,name in ipairs{'modules','keys','hud','agenda'}do if type(snapshot[name])~='table'then return false,'Perfil incompleto.'end end
+ if not updater.canReload or not updater.canReload()then return false,'Saia do /olhar e conclua eventos, envios e acoes antes de restaurar.'end
+ local oldModules,oldKeys,oldHud=var_0_5.Modules,var_0_5.Keybinds,var_0_5.HudSettings
+ local newModules,newKeys,newHud=adminTeam.copy(oldModules),adminTeam.copy(oldKeys),adminTeam.copy(oldHud)
+ local allowed={};for _,o in ipairs(moduleOptions)do if o[1]~='AutoOlhar'then allowed[o[1]]=true end end
+ for key,value in pairs(snapshot.modules)do if not allowed[key]or type(value)~='boolean'then return false,'Modulo de perfil invalido.'end;newModules[key]=value end
+ for key,value in pairs(snapshot.keys)do if not adminTeam.publicKeys[key]or type(value)~='string'or not value:match('^%d+,%d+$')then return false,'Atalho de perfil invalido.'end;newKeys[key]=value end
+ local verify=require('lib.BulletTrack.f11_gesture').newBindings();verify:load(adminTeam.copy(newKeys),optionalAuto and optionalAuto.bindings)
+ for key,value in pairs(snapshot.keys)do if verify.values[key]~=value then return false,'Atalhos invalidos ou em conflito neste computador.'end end
+ for key,value in pairs(snapshot.hud)do
+  local valid=key=='Discreet'and type(value)=='boolean'or key=='Mode'and(value=='admin'or value=='cbf')
+   or(key=='Scale'or key=='X'or key=='Y')and type(value)=='number'and value==value and value>=(key=='Scale'and 70 or 0)and value<=(key=='Scale'and 150 or 100)
+  if not valid then return false,'Posicao de painel invalida.'end;newHud[key]=value
+ end
+ for key,value in pairs(snapshot.agenda)do if not({compactX=true,compactY=true,expandedX=true,expandedY=true})[key]or type(value)~='number'or value~=value or value<0 or value>100 then return false,'Posicao da agenda invalida.'end end
+ local oldAgenda=adminTeam.copy(agenda.settings);if next(snapshot.agenda)and not agenda:saveSettings(snapshot.agenda)then return false,'Falha ao salvar a agenda.'end
+ var_0_5.Modules,var_0_5.Keybinds,var_0_5.HudSettings=newModules,newKeys,newHud
+ local ok,saved=pcall(SaveToINI)
+ if not ok or saved==false then var_0_5.Modules,var_0_5.Keybinds,var_0_5.HudSettings=oldModules,oldKeys,oldHud;agenda:saveSettings(oldAgenda);return false,'Falha ao salvar; configuracao anterior preservada.'end
+ lua_thread.create(function()wait(100);thisScript():reload()end);return true
+end
+function adminTeam.share(state)
+ local out={};local fields={teamA=true,teamB=true,scoreA=true,scoreB=true,city=true,match=true,sequence=true,finished=true,endedAt=true,statsRevision=true,summaryPartial=true}
+ for key,value in pairs(state)do if fields[key]or key:match('^yellow_')or key:match('^expelled_')or key:match('^stat_')or key:match('^name_')then out[key]=type(value)=='string'and u8(value)or value end end
+ return out
+end
+function adminTeam.hydrate(force)
+ if not referee or not referee.ready or not adminTeam.api.ready or referee:busy()then return end
+ local city=referee.state.city;local m=adminTeam.api:match(city)
+ if not m then
+  if force then
+   for key in pairs(referee.state)do if key:match('^yellow_')or key:match('^expelled_')or key:match('^stat_')or key:match('^name_')then referee.state[key]=nil end end
+   referee.state.teamA='';referee.state.teamB='';referee.state.scoreA=0;referee.state.scoreB=0;referee.state.match='';referee.state.finished='0';referee.state.summaryPending='0';referee.summaryQueue=nil;referee.sharedRevision=0
+   referee:_save(referee.state)
+  end
+  return
+ end
+ if referee.sharedRevision==m.revision and referee.state.match==m.state.match then return end
+ for key in pairs(referee.state)do if key:match('^yellow_')or key:match('^expelled_')or key:match('^stat_')or key:match('^name_')then referee.state[key]=nil end end
+ local previous=referee.state.match
+ for key,value in pairs(m.state)do referee.state[key]=type(value)=='string'and u8:decode(value)or value end
+ if previous~=referee.state.match then
+  referee.state.expulsion1='';referee.state.expulsion2='';referee.state.expulsionId='';referee.state.expulsionNick=''
+  referee.state.summaryPending='0';referee.state.summaryIndex='0';referee.summaryQueue=nil;referee.summaryHeld=false
+ end
+ referee.sharedRevision=m.revision;referee:_save(referee.state)
+ referee:_record('SYNC','EQUIPE',nil,referee.state,'Estado compartilhado por '..u8:decode(m.author or'admin'))
+end
+function adminTeam.bindReferee()
+ referee.sharedCommit=function(kind,command,candidate,detail,done,changes)
+  if not adminTeam.api.ready or not adminOnline.lastSuccess or require('lib.BulletTrack.obs_codec').elapsed(getGameTimer(),adminOnline.lastSuccess)>20000 then referee.sharedPending=false;return referee:notice('Aguarde a API para alterar a partida compartilhada.')end
+  if kind=='TIMES'then candidate.match=VoiceMessage.onlineId();changes.match=candidate.match end
+  local id
+  id=adminTeam.api:queue('cbf_commit',{city=candidate.city,revision=referee.sharedRevision or 0,kind=kind,state=adminTeam.share(candidate),detail=u8((detail or''):sub(1,120))},function(r)
+   local uncertain=not r.ok and(r.code=='timeout'or r.code=='disconnected')
+   done(r)
+   if uncertain then adminTeam.api:queue('cbf_revert',{city=candidate.city,commitId=id})end
+   if not r.ok then adminTeam.hydrate()end
+  end)
+  if not id then referee.sharedPending=false;return false end
+  referee.sharedRequest={id=id,city=candidate.city};return true
+ end
+ referee.sharedResult=function(ok)
+  local pending=referee.sharedRequest;referee.sharedRequest=nil
+  if pending then adminTeam.api:queue(ok and'cbf_ack'or'cbf_revert',{city=pending.city,commitId=pending.id})end
+ end
+end
+function adminTeam.take(report)
+ if report.claimConfirmed or report.helping or not adminTeam.api.ready then return true end
+ local epoch=adminTeam.epoch;adminTeam.api.waiting=true
+ local id=adminTeam.api:acquire(report.id,report.info,function(result)
+  adminTeam.api.waiting=nil
+  if epoch~=adminTeam.epoch then if result.ok then adminTeam.api:queue('claim_release',{nickname=report.info.nickname})end;return end
+  if result.ok then report.claimConfirmed=true;table.insert(pendingTargets,1,report)
+  elseif(result.code=='timeout'or result.code=='disconnected')and report.manual and isSampAvailable()then report.claimConfirmed=true;report.uncoordinated=true;table.insert(pendingTargets,1,report)
+  elseif report.queueEntry and result.code=='claim_taken'then
+   local exists=false;for _,e in ipairs(reportQueue)do if e.id==report.id then exists=true end end
+   if not exists then reportQueue[#reportQueue+1]=report.queueEntry end
+  end
+ end)
+ if not id then adminTeam.api.waiting=nil;if report.queueEntry then reportQueue[#reportQueue+1]=report.queueEntry end end;return false
+end
+adminTeam.api=VoiceMessage.attachTeam(adminOnline,{
+ identity=adminTeam.identity,capture=adminTeam.capture,apply=adminTeam.apply,allowed=function(nick)return not rptAffiliation.blocked(nick)end,
+ link=function(key)if adminTeam.api and(#adminTeam.api.actions>0 or adminTeam.api.waiting)then return false end;local old=var_0_5.TeamIdentity.Key;var_0_5.TeamIdentity.Key=key;local ok,saved=pcall(SaveToINI);if not ok or saved==false then var_0_5.TeamIdentity.Key=old;return false end;return true end,
+ target=function()if observedPlayer and not rptAffiliation.blocked(observedPlayer.nickname)then return{id=observedPlayer.id,nickname=u8(observedPlayer.nickname),reason=u8(observedPlayer.reason or'Preciso de uma segunda opiniao.')}end end,
+ observe=function(id,nickname,reason)
+  if rptAffiliation.blocked(nickname)then return end
+  adminTeam.epoch=adminTeam.epoch+1;pendingTargets={{id=id,info={nickname=u8:decode(nickname),reason=u8:decode(reason),reporter='--',receivedTick=getGameTimer()},helping=true,claimConfirmed=true}}
+ end,
+ joinMatch=function(city)
+  if not referee or referee:busy()or(referee.state.expulsion1 or'')~=''then return end
+  referee:init();referee.state.city=city;referee.sharedRevision=nil;adminTeam.hydrate(true)
+ end,
+ publishMatch=function()
+  if not referee or not referee:configured()or referee:busy()then return end
+  local city=referee.state.city
+  local id
+  id=adminTeam.api:queue('cbf_commit',{city=city,revision=0,kind='TIMES',state=adminTeam.share(referee.state)},function(r)
+   if r.ok then referee.sharedRevision=r.revision;adminTeam.api:queue('cbf_ack',{city=city,commitId=id})end
+  end)
+ end,
+ tick=function()
+  if referee and hudUI and hudUI.settings.Mode=='cbf'then
+   referee:init();local changed=adminTeam.lastCity and adminTeam.lastCity~=referee.state.city
+   adminTeam.lastCity=referee.state.city;adminTeam.hydrate(changed)
+  end
+ end,
+ board=function()adminTeam.hydrate()end
+})
+-- End shared team workflow.
+
 -- The red constant was captured from a real ReportSystem packet, not inferred
 -- from the text. Every other packet color belongs to the non-red selection.
 local rptFilter={red='0xFF0000AA',serial=0}
@@ -492,7 +631,7 @@ function rptFilter.view()
 	local clan=rptAffiliation.clan()or false
 	for _,entry in ipairs(reportQueue) do
 		local item=rptFilter.mode=='todos' and entry or entry.cf
-		if item and not rptAffiliation.blocked(item.nickname,clan)then visible[#visible+1]=item end
+		if item and not rptAffiliation.blocked(item.nickname,clan)and not(adminTeam and adminTeam.api:closed(item.info))then visible[#visible+1]=item end
 	end
 	table.sort(visible,function(a,b)return (a.order or 0)<(b.order or 0) end)
 	return visible
@@ -846,6 +985,7 @@ local function stageObservedPlayer(id, report, save, confirmed)
 end
 
 local function clearObservedPlayer(reason)
+	if adminTeam then adminTeam.epoch=adminTeam.epoch+1 end
 	local oldId = watchedPlayerId
 	if oldId ~= nil then print("[AdminGT] Saiu do /olhar do ID " .. oldId .. ": " .. tostring(reason or "sem motivo")) end
 	pendingProfile = nil
@@ -980,12 +1120,13 @@ local function olharNextReport()
 	while #visible > 0 do
 		-- Read the latest eligible report; excluded colors remain in the backlog.
 		local entry = table.remove(visible)
-		removeQueuedReport(entry.id)
-		if sampIsPlayerConnected(entry.id) then
+		if sampIsPlayerConnected(entry.id)and not(adminTeam and adminTeam.api:unavailable(entry.info))then
+			removeQueuedReport(entry.id)
+			adminTeam.epoch=adminTeam.epoch+1
 			print("[AdminGT] Atalho de RPT escolheu o ID " .. entry.id .. " da fila.")
-			pendingTargets = {{id = entry.id, info = entry.info, repeatCurrent = false}}
+			pendingTargets = {{id = entry.id, info = entry.info, repeatCurrent = false,manual=true,queueEntry=entry}}
 			lastObservationCommand = nil
-			sampAddChatMessage(string.format("{8c8c8c}AdminGT: {FFFFFF}Olhando denuncia da fila: %s [%d] (%dx).",
+			sampAddChatMessage(string.format("{8c8c8c}AdminGT: {FFFFFF}Solicitando denuncia da fila: %s [%d] (%dx).",
 				entry.nickname, entry.id, entry.count), -1)
 			return
 		end
@@ -1108,6 +1249,7 @@ local gradeCF = GradeCF.new({
 })
 
 local function setModEnabled(enabled)
+	adminTeam.epoch=adminTeam.epoch+1
 	forum:setEnabled(enabled and modules.ForumEvents)
 	if agenda then agenda:setEnabled(enabled and modules.AgendaCF) end
 	modEnabled = enabled
@@ -1300,6 +1442,7 @@ function var_0_2.onServerMessage(color, text)
 	if targetId == nil then return end
 	if rptAffiliation.blocked(info.nickname)then return false end
 
+	info.receivedTick=getGameTimer()
 	info.rptColor=rptFilter.color(color)
 	hudUI.record(info.nickname,'RPT',info.reason..' / por '..info.reporter,info.rptColor)
 	-- A new eligible report may reread the current confirmed target for everyone.
@@ -1320,6 +1463,7 @@ function var_0_2.onSendCommand(command)
 	local id = command:match("^%s*/[oO][lL][hH][aA][rR]%s+(%d+)%s*$")
 	id = tonumber(id)
 	if id and id <= 65534 then
+		adminTeam.epoch=adminTeam.epoch+1
 		stageObservedPlayer(id, nil, false, false)
 		pendingTargets = {}
 		lastObservationCommand = nil
@@ -1626,6 +1770,8 @@ referee=Agenda.newReferee({ui=var_0_3,encode=function(text)return u8(text)end,
  canUse=function()return modEnabled and hudUI.settings.Mode=='cbf' and isSampAvailable()end,
  beforeDialog=function()hudUI.closeCursor(true);main_window_state.v=false;F11:reset()end})
 function hudUI.setMode(mode)
+ adminTeam.epoch=adminTeam.epoch+1
+ adminOnline.nextAt=0
 	if mode~='admin'and mode~='cbf'then return false end
 	if not hudUI.save({Mode=mode})then return false end
 	keybinds:setContext(mode)
@@ -2220,7 +2366,7 @@ local function processAdminRuntime()
 	processWallChecks()
 	processWeaponMonitor()
 	processSprintMonitor()
-	if #pendingTargets == 0 then return end
+	if #pendingTargets == 0 or(adminTeam and adminTeam.api.waiting)then return end
 
 	local now = getGameTimer()
 	if lastObservationCommand and now >= lastObservationCommand and now - lastObservationCommand < 150 then
@@ -2232,9 +2378,11 @@ local function processAdminRuntime()
 	local targetId = report.id
 	-- Um report antigo nao deve fazer voltar ao alvo anterior depois de trocar /olhar.
 	if report.repeatCurrent and (not modules.RptReread or not spectatorConfirmed or targetId ~= watchedPlayerId) then return end
+	if not adminTeam.take(report)then return end
 	local ok, message = pcall(function()
 		if sampIsPlayerConnected(targetId) then
-			if rptAffiliation.blocked(sampGetPlayerNickname(targetId))then return end
+			local currentNickname=cleanPlayerText(sampGetPlayerNickname(targetId))
+			if rptAffiliation.blocked(currentNickname)or(report.info and report.info.nickname and currentNickname:lower()~=report.info.nickname:lower())then return end
 			sendingObservationCommand = true
 			local sent, sendError = pcall(sampSendChat, "/olhar " .. targetId)
 			sendingObservationCommand = false
@@ -2362,7 +2510,7 @@ local function drawModHud()
 	local queue = {}
 	for index = #visibleReports, 1, -1 do
 		local entry = visibleReports[index]
-		queue[#queue + 1] = {tostring(entry.id), string.format("%s x%d - %s", entry.nickname, entry.count, entry.reason),
+		queue[#queue + 1] = {tostring(entry.id), string.format("%s x%d - %s", entry.nickname, entry.count, entry.reason..(adminTeam.api:claim(entry.nickname)and(' | '..(adminTeam.api:claim(entry.nickname).owner or''))or'')),
 			entry.count > 1 and warn or white}
 	end
 	local queueTotal = 0
@@ -2583,6 +2731,8 @@ local function drawModHud()
 	if autoState then pair(autoState[1],autoState[2],autoState[3],2)end
 	if watching then
 		copy('MOTIVO',muted,2);copy(player.reason or 'Observacao manual',white,2)
+        local claim=adminTeam.api:claim(player.nickname)
+        if claim and claim.status=='claimed'then pair('RPT',claim.mine and'Seu atendimento'or claim.owner,accent,2)end
 		if historyText~='--' and historyText~='nenhum registro' then pair('Historico',historyText,white,3)end
 		if modules.Sprint and ((sprintView.durationMs or 0)>0 or sprintView.suspicious) then pair('Corrida',sprintView.label,sprintView.suspicious and warn or muted,3)end
 	end
@@ -2753,9 +2903,10 @@ function main()
 	initializeObsBridge()
 	if modules.EventPrints then loadEventState() end
 	Register_CMD()
+	adminTeam.bindReferee()
 	updater.canReload=function()
 		return not eventPrint.busy and not eventPrint.state and #eventPrint.jobs==0 and #eventPrint.pending==0
-			and watchedPlayerId==nil and not adminOnline.job and not referee:busy()and not(referee.state.summaryPending=='1'and not referee.summaryHeld)and not hudUI.cursor and not hudUI.editor.v and not voice.record and not voice.upload and not voice.download and not voice.playing
+			and watchedPlayerId==nil and not adminOnline.job and #adminTeam.api.actions==0 and not adminTeam.api.waiting and not referee:busy()and not(referee.state.summaryPending=='1'and not referee.summaryHeld)and not hudUI.cursor and not hudUI.editor.v and not voice.record and not voice.upload and not voice.download and not voice.playing
 			and not printShare.capturing and not printShare.upload and not forum.active and not forum.network and not gradeCF.active
 	end
 	if AdminGTLoader and not AdminGTLoader.healthy() then error("Falha ao confirmar versao no loader.ini") end
@@ -2765,7 +2916,7 @@ function main()
         local ip,port=sampGetCurrentServerAddress()
         local nick=adminMentions.localNick()
         if type(ip)~='string'or not tonumber(port)or nick==''then return end
-        return {room=ip..':'..tostring(port),nick=u8(nick),mode=hudUI.settings.Mode,voice=modules.Voice==true}
+        return {room=ip..':'..tostring(port),nick=u8(nick),mode=hudUI.settings.Mode,voice=modules.Voice==true,clan=rptAffiliation.clan()or''}
     end
 
 	while true do
@@ -2782,7 +2933,11 @@ function main()
 		processAdminRuntime()
 		processObsBridge()
 		processEventUploads()
-        local onlineOk=pcall(function()adminOnline:update(adminOnline.actor(),modEnabled and modules.OnlineAdmins)end)
+        local onlineOk=pcall(function()
+            local actor=adminOnline.actor()
+            pcall(require('lib.BulletTrack.r2_prints').updateRemote,modEnabled and actor and actor.room or nil)
+            adminOnline:update(actor,modEnabled and modules.OnlineAdmins)
+        end)
         if not onlineOk then adminOnline:fail()end
 		hudUI.syncAgendaCursor()
 		agenda:update()
@@ -2821,7 +2976,7 @@ function main()
 		end
 		local showPrint = connected and modEnabled and modules.PrintShare and not printShare.capturing and not eventPrint.hideHud
 			and (printShare.viewer.v or #printShare.notice > 0)
-		var_0_3.Process = adminOnline.window.v or adminMentions.visible(getGameTimer()) or referee.logWindow.v or hudUI.cursor or hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or showPrint or (agenda.enabled and agenda.window.v and not eventPrint.hideHud and not printShare.capturing)
+		var_0_3.Process = (adminTeam and adminTeam.api:hasToast())or adminOnline.window.v or adminMentions.visible(getGameTimer()) or referee.logWindow.v or hudUI.cursor or hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or showPrint or (agenda.enabled and agenda.window.v and not eventPrint.hideHud and not printShare.capturing)
 		var_0_3.ShowCursor = adminOnline.window.v or referee.logWindow.v or hudUI.cursor or hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or (showPrint and (printShare.cursor or printShare.viewer.v)) or false
 		var_0_3.DisableInput = not var_0_3.ShowCursor
 		_, ID = sampGetPlayerIdByCharHandle(PLAYER_PED)
@@ -2841,6 +2996,7 @@ end
 
 function var_0_3.OnDrawFrame()
 	adminMentions.draw(eventPrint.hideHud or printShare.capturing)
+	adminTeam.api:drawToast(eventPrint.hideHud or printShare.capturing or not modEnabled or isPauseMenuActive())
 	cf:draw()
 	referee:drawLog()
 	if not eventPrint.hideHud and not printShare.capturing then adminOnline:draw()end
@@ -3157,7 +3313,9 @@ function Register_CMD()
 			main_window_state.v = wasShooting or not main_window_state.v
 			return
 		end
-		if args:lower()=='admins'then adminOnline:open();return end
+		if args:lower()=='admins'then adminTeam.api.tab='Admins';adminOnline:open();return end
+		local teamTabs={equipe='RPTs',recados='Recados',ajuda='Ajuda',perfis='Perfis'}
+		if teamTabs[args:lower()]then adminTeam.api:open(teamTabs[args:lower()]);return end
 		if args:lower()=='painel' then
 			if modEnabled and modules.Hud then hudUI.startEdit()else eventMessage('Ative o mod e o painel em /agt config.')end
 			return

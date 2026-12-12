@@ -47,8 +47,6 @@ O pacote de atualizacao publico preserva arquivos INI existentes e nao inclui cr
 
 Credenciais de Redis ficam apenas no ambiente da Vercel. Os erros publicos nao incluem tokens ou detalhes internos. Ha limite por endereco de transporte e por sessao. A autenticacao compartilhada nao substitui identificacao individual de cada administrador nem concede acesso a comandos no servidor do jogo.
 
-## Testes
-
 ## Equipe, perfis e CBF compartilhada (3.2.0)
 
 O mesmo `POST /api/sync` aceita uma secao opcional `team` de schema 1, preservando clientes 3.1.4. A chave individual de vinculo, gerada no mod e persistida em `Settings.ini`, identifica a propriedade das operacoes e dos perfis; ela nao e incluida no backup. O banco usa o hash dessa chave. O nick e a permissao de usar comandos no SA-MP continuam sendo declarados pelo cliente e conferidos pelo proprio servidor do jogo.
@@ -72,4 +70,4 @@ cd services/admin-online
 npm test
 ```
 
-Testes do mod: `tests/admin_online.lua`, executado com LuaJIT e APIs de jogo simuladas. Os testes locais nao substituem a validacao da implantacao na Vercel, do Redis provisionado e de dois clientes reais do GTA.
+Testes do mod: `tests/admin_online.lua`, `tests/team_client.lua`, `tests/team_profiles.lua`, `tests/r2_api.lua` e `tests/cbf_shared.lua`, executados com LuaJIT e APIs de jogo simuladas. A publicacao 3.2.0 tambem foi conferida com Redis real, API Vercel publicada, dois clientes LuaJIT pelo curl nativo e upload R2 isolado. Os dados de QA foram removidos; isso nao substitui a validacao visual e de comandos com dois clientes reais do GTA.

@@ -23,6 +23,8 @@ local function safePath(path)
 end
 
 local function readConfig(readOnly)
+    if M.remote then return M.remote end
+    if M.remoteSession then return nil,M.remoteStatus or 'Aguardando os dados do R2 pela API.'end
     local dir = configDirectory()
     local file = io.open(dir .. 'R2Prints.ini', 'r')
     if not file then
@@ -107,6 +109,7 @@ local function sha256(file)
 end
 
 function M.canUpload()
+    if M.remoteSession and not M.remote and M.remoteJob then return true end
     local config, err = readConfig()
     return config ~= nil, err
 end
@@ -134,6 +137,7 @@ function M.start(path, outPath, kind)
     local asset = media(kind)
     if not asset then return nil, 'Tipo de arquivo invalido.' end
     local config, message = readConfig()
+    if not config and M.remoteSession and M.remoteJob then return {phase='config',path=path,outPath=outPath,kind=kind,waitingAt=os.time()}end
     if not config then return nil, message end
     if not safePath(path) or path:lower():sub(-#asset.extension) ~= asset.extension or not safePath(outPath) then
         return nil, 'Caminho do arquivo invalido'
@@ -155,8 +159,8 @@ function M.start(path, outPath, kind)
     local args = string.format('--globoff --config "%s" --aws-sigv4 "aws:amz:auto:s3" --fail-with-body --include ' ..
         '--suppress-connect-headers --connect-timeout 10 --retry 2 --header "Expect:" ' ..
         '--header "Content-Type: %s" --header "x-amz-content-sha256: %s" --upload-file "%s" --url "%s"',
-        config.credentials, asset.mime, digest, path, url)
-    local transfer, err = CurlJob.start(args, outPath, 180)
+        config.inline and '-'or config.credentials, asset.mime, digest, path, url)
+    local transfer, err = CurlJob.start(args, outPath, 180,false,config.inline)
     if not transfer then return nil, err end
     return {transfer = transfer, out = outPath, phase = 'put', digest = digest, mime = asset.mime, publicLink = config.publicUrl .. '/' .. key}
 end
@@ -169,6 +173,14 @@ local function responseStatus(transfer)
 end
 
 function M.poll(job)
+    if job.phase=='config'then
+        if M.remote then
+            local ready,err=M.start(job.path,job.outPath,job.kind)
+            if not ready then job.error=err;return true end
+            for key,value in pairs(ready)do job[key]=value end
+        elseif not M.remoteSession or os.time()-job.waitingAt>20 then job.error=M.remoteStatus or'Falha ao obter o R2 na API.';return true
+        else return false end
+    end
     if job.link or job.error then return true end
     local transfer = job.transfer
     if not CurlJob.poll(transfer) then return false end
@@ -197,6 +209,32 @@ function M.poll(job)
         job.link = job.publicLink
     end
     return true
+end
+
+function M.useRemote(value)
+ if type(value)~='table'or type(value.accessKey)~='string'or not value.accessKey:match('^[%w_%-]+$')or#value.accessKey<16
+ or type(value.secretKey)~='string'or#value.secretKey<32 or not value.secretKey:match('^[%w_%-]+$')
+ or type(value.endpoint)~='string'or(not value.endpoint:match('^https://%x+%.r2%.cloudflarestorage%.com$')and not value.endpoint:match('^https://%x+%.[%a]+%.r2%.cloudflarestorage%.com$'))
+ or type(value.bucket)~='string'or not value.bucket:match('^[a-z0-9][a-z0-9%-]+[a-z0-9]$')
+ or type(value.publicUrl)~='string'or not value.publicUrl:match('^https://[%w%.%-]+$')then return false end
+ M.remote={endpoint=value.endpoint,bucket=value.bucket,publicUrl=value.publicUrl,inline='user = "'..value.accessKey..':'..value.secretKey..'"\n'}
+ M.remoteStatus='R2 configurado pela API (somente em memoria).';return true
+end
+function M.updateRemote(session)
+ if M.remoteJob and CurlJob.poll(M.remoteJob)then
+  local job=M.remoteJob;M.remoteJob=nil
+  if job.session==M.remoteSession then
+   local ok,data=pcall(decodeJson,job.body or'')
+   if job.exitCode~=0 or not ok or type(data)~='table'or not M.useRemote(data.storage)then M.remoteStatus='R2 indisponivel na API. Confira as variaveis na Vercel.';M.remoteRetry=os.time()+30 end
+  end
+ end
+ if M.remoteSession~=session then M.remoteSession=session;M.remote=nil;M.remoteRetry=0 end
+ if not session or M.remote or M.remoteJob or os.time()<(M.remoteRetry or 0)then return end
+ M.remoteRetry=os.time()+30
+ local cfg=require('inicfg').load({Online={Endpoint='',Token=''}},'BulletTrack/AdminOnline.ini');cfg=cfg and cfg.Online or{}
+ if type(cfg.Endpoint)~='string'or not cfg.Endpoint:match('^https://[%w%.%-]+/?$')or type(cfg.Token)~='string'or#cfg.Token<32 or cfg.Token:find('[^%w%._%-]')then M.remoteStatus='Configure AdminOnline.ini para obter o R2 pela API.';return end
+ M.remoteJob=CurlJob.start('--config - --fail --proto "=https" --connect-timeout 5 --max-filesize 8192 "'..cfg.Endpoint:gsub('/$','')..'/api/storage"','.json',10,false,'request = "POST"\nheader = "Authorization: Bearer '..cfg.Token..'"\n')
+ if M.remoteJob then M.remoteJob.session=session;M.remoteStatus='Buscando dados do R2 na API...'end
 end
 
 return M
