@@ -18,6 +18,58 @@ local function configDirectory()
     return root .. '\\config\\BulletTrack\\'
 end
 
+local function validConnection(c)
+    return type(c)=='table' and type(c.Endpoint)=='string' and c.Endpoint:match('^https://[%w%.%-]+/?$')
+        and type(c.Token)=='string' and #c.Token>=32 and #c.Token<=256 and not c.Token:find('[^%w%._%-]')
+end
+
+function M.saveConnection(c)
+    if not validConnection(c)then return false end
+    M.clientConnection={Endpoint=c.Endpoint,Token=c.Token}
+    local path=configDirectory()..'ApiConnection.lua';local temp=path..'.tmp'
+    local file=io.open(temp,'wb');if not file then return false end
+    local ok=file:write('return {Endpoint="'..c.Endpoint..'",Token="'..c.Token..'"}\n');file:close()
+    if not ok then os.remove(temp);return false end
+    pcall(ffi.cdef,'int __stdcall MoveFileExA(const char*,const char*,unsigned long);')
+    local moved=ffi.load('kernel32').MoveFileExA(temp,path,9)~=0
+    if not moved then os.remove(temp)end;return moved
+end
+
+local function savedConnection()
+    local file=io.open(configDirectory()..'ApiConnection.lua','rb');if not file then return end
+    local source=file:read(1025)or'';file:close();if#source>1024 then return end
+    -- Parse only our data literal. Never execute downloaded or locally edited Lua.
+    local endpoint,token=source:match('^%s*return%s*{%s*Endpoint%s*=%s*"([^"]+)"%s*,%s*Token%s*=%s*"([^"]+)"%s*}%s*$')
+    local c={Endpoint=endpoint,Token=token};if validConnection(c)then return c end
+end
+
+-- Migrate installed credentials to local Lua data. R2 keys are still obtained
+-- from the authenticated API at login; updates never carry real credentials.
+function M.onlineConfig()
+    if validConnection(M.clientConnection)then return M.clientConnection end
+    local embedded=rawget(_G,'AdminGTConnection')
+    if not M.skipSaved then
+        if validConnection(embedded)then M.saveConnection(embedded);return M.clientConnection end
+        local saved=savedConnection();if saved then M.clientConnection=saved;return saved end
+    end
+    if M.legacyConnection then return M.legacyConnection end
+    -- Compatibility with older packages; never ask inicfg to load a missing INI.
+    local file=not M.skipSaved and io.open(configDirectory()..'AdminOnline.ini','r')
+    if file then
+        file:close()
+        local ok,config=pcall(function()return require('inicfg').load({Online={Endpoint='',Token=''}},'BulletTrack/AdminOnline.ini')end)
+        if ok and config and validConnection(config.Online)then M.legacyConnection=config.Online;M.saveConnection(config.Online);return M.legacyConnection end
+    end
+    return {Endpoint='https://agtmod-api.vercel.app',Token=''}
+end
+
+local function existingCredentials()
+    local file=io.open(configDirectory()..'R2Credentials.curl','rb');if not file then return end
+    local source=file:read(4097)or'';file:close();if#source>4096 then return end
+    local key,secret=source:match('^%s*user%s*=%s*"([%w%-_]+):([%w%-_]+)"%s*$')
+    if key and#key>=16 and#key<=128 and secret and#secret>=32 and#secret<=256 then return'user = "'..key..':'..secret..'"\n'end
+end
+
 local function safePath(path)
     return type(path) == 'string' and path ~= '' and not path:find('["%c]')
 end
@@ -178,7 +230,7 @@ function M.poll(job)
             local ready,err=M.start(job.path,job.outPath,job.kind)
             if not ready then job.error=err;return true end
             for key,value in pairs(ready)do job[key]=value end
-        elseif not M.remoteSession or os.time()-job.waitingAt>20 then job.error=M.remoteStatus or'Falha ao obter o R2 na API.';return true
+        elseif not M.remoteSession or os.time()-job.waitingAt>30 then job.error=M.remoteStatus or'Falha ao obter o R2 na API.';return true
         else return false end
     end
     if job.link or job.error then return true end
@@ -225,14 +277,27 @@ function M.updateRemote(session)
   local job=M.remoteJob;M.remoteJob=nil
   if job.session==M.remoteSession then
    local ok,data=pcall(decodeJson,job.body or'')
-   if job.exitCode~=0 or not ok or type(data)~='table'or not M.useRemote(data.storage)then M.remoteStatus='R2 indisponivel na API. Confira as variaveis na Vercel.';M.remoteRetry=os.time()+30 end
+   if job.connect and job.exitCode==0 and ok and type(data)=='table'and validConnection(data.connection)then
+    M.saveConnection(data.connection);M.remoteRetry=0
+   elseif not job.connect and job.exitCode==0 and ok and type(data)=='table'and M.useRemote(data.storage)then
+    M.remoteRetry=0
+   else
+    if ok and type(data)=='table'and data.error=='unauthorized'and not job.connect then M.clientConnection=nil;M.legacyConnection=nil;M.skipSaved=true end
+    M.remoteStatus=job.connect and'Falha ao vincular a credencial instalada na API. Tentando novamente.'or'R2 indisponivel na API. Confira as variaveis na Vercel.';M.remoteRetry=os.time()+30
+   end
   end
  end
  if M.remoteSession~=session then M.remoteSession=session;M.remote=nil;M.remoteRetry=0 end
  if not session or M.remote or M.remoteJob or os.time()<(M.remoteRetry or 0)then return end
  M.remoteRetry=os.time()+30
- local cfg=require('inicfg').load({Online={Endpoint='',Token=''}},'BulletTrack/AdminOnline.ini');cfg=cfg and cfg.Online or{}
- if type(cfg.Endpoint)~='string'or not cfg.Endpoint:match('^https://[%w%.%-]+/?$')or type(cfg.Token)~='string'or#cfg.Token<32 or cfg.Token:find('[^%w%._%-]')then M.remoteStatus='Configure AdminOnline.ini para obter o R2 pela API.';return end
+ local cfg=M.onlineConfig()
+ if not validConnection(cfg)then
+  local credentials=existingCredentials()
+  if not credentials then M.remoteStatus='Nenhuma credencial instalada para vincular a API.';return end
+  M.remoteJob=CurlJob.start('--config - --basic --fail --proto "=https" --connect-timeout 5 --max-filesize 8192 "https://agtmod-api.vercel.app/api/connect"','.json',10,false,'request = "POST"\n'..credentials)
+  if M.remoteJob then M.remoteJob.session=session;M.remoteJob.connect=true;M.remoteStatus='Vinculando automaticamente a credencial instalada...'end
+  return
+ end
  M.remoteJob=CurlJob.start('--config - --fail --proto "=https" --connect-timeout 5 --max-filesize 8192 "'..cfg.Endpoint:gsub('/$','')..'/api/storage"','.json',10,false,'request = "POST"\nheader = "Authorization: Bearer '..cfg.Token..'"\n')
  if M.remoteJob then M.remoteJob.session=session;M.remoteStatus='Buscando dados do R2 na API...'end
 end

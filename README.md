@@ -2,6 +2,8 @@
 
 Agenda semanal e atualizações da **versão normal** do mod de administração para GTA Torcidas / MoonLoader.
 
+Na **3.2.1**, a conexão com a API é migrada automaticamente para um Lua local criado pelo mod. Os admins que já têm uma credencial instalada atualizam por `/agt update`, sem receber outro ZIP e sem precisar de `AdminOnline.ini`. O R2 continua sendo configurado pela Vercel; as chaves não entram na atualização pública. [Detalhes da correção 3.2.1](docs/update-3.2.1.md).
+
 Na **3.2.0**, o menu de admins reúne responsáveis por RPT, segunda opinião, recados e perfis na nuvem. A CBF compartilha partidas por estádio, e o R2 recebe sua configuração pela API ao conectar. [Detalhes da atualização 3.2.0](docs/update-3.2.0.md).
 
 Na **3.1.4**, `/agt admins` mostra uma lista compacta dos admins usando o mod, versoes, modo e voz, alem de confirmacoes do ultimo audio por HTTPS. A API esta em `https://agtmod-api.vercel.app`, implantada na Vercel com Upstash Redis; o codigo fica em [`services/admin-online`](services/admin-online/README.md). Essa funcao requer `config/BulletTrack/AdminOnline.ini`, incluido no pacote privado completo. Quem atualizar pelo comando precisa receber esse INI uma vez; o fluxo de audio existente continua funcionando enquanto o servico nao estiver configurado. [Detalhes da atualizacao](docs/update-3.1.4.md).
@@ -96,4 +98,4 @@ Na 3.1.2, o encerramento envia um resumo automatico no /asaycbf: gols, autores r
 
 `/agt admins` reúne a lista de admins, responsáveis por RPT, segunda opinião, recados com confirmação de leitura, perfis de configuração e partidas CBF por estádio. Atalhos de comando: `/agt equipe`, `/agt ajuda`, `/agt recados` e `/agt perfis`. A reserva de RPT considera o denunciado e mantém o bloqueio da própria torcida. Perfis usam um código individual para vincular computadores e não incluem credenciais nem módulos privados.
 
-O R2 é configurado pela API ao conectar, a partir das cinco variáveis `R2_*` da Vercel. Os novos pacotes precisam de `config/BulletTrack/AdminOnline.ini`, fornecido privadamente, e dispensam o arquivo de chaves do R2. Redis permanece exclusivo da API. A CBF sincroniza placar, cartões e estatísticas com revisão atômica; somente o autor executa comandos no jogo. [Funcionamento, instalação e validação da 3.2.0](docs/update-3.2.0.md).
+O R2 é configurado pela API ao conectar, a partir das cinco variáveis `R2_*` da Vercel. A 3.2.1 migra automaticamente as credenciais antigas para a conexão Lua, dispensando um INI separado e novos ZIPs para os admins já configurados. Redis permanece exclusivo da API. A CBF sincroniza placar, cartões e estatísticas com revisão atômica; somente o autor executa comandos no jogo. [Funcionamento da equipe na 3.2.0](docs/update-3.2.0.md) e [migração da conexão na 3.2.1](docs/update-3.2.1.md).

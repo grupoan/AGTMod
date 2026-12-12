@@ -8,31 +8,25 @@ API Node.js preparada para Vercel Functions, com Upstash Redis. Nao requer um se
 2. Defina **Root Directory** como `services/admin-online` e **Framework Preset** como **Other**. Nao use a raiz do repositorio como raiz do projeto.
 3. Mantenha Node.js 22.x e nao adicione um comando de build ou uma pasta de saida personalizada. As funcoes ficam em `api/`.
 4. Em **Storage / Marketplace**, conecte um **Upstash Redis** ao projeto e habilite suas variaveis para Production. Escolha o plano e a regiao na sua conta. A API aceita `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN`, ou os aliases `KV_REST_API_URL` + `KV_REST_API_TOKEN` da integracao.
-5. Em **Settings > Environment Variables**, adicione `AGT_ADMIN_TOKEN`: uma chave compartilhada aleatoria com pelo menos 32 caracteres. Ela precisa ser a mesma do `AdminOnline.ini` fornecido aos administradores. Use somente letras, numeros, `_`, `-` ou `.` no token do cliente. A chave preparada para esta instalacao fica apenas nos arquivos privados de distribuicao, nunca neste repositorio.
+5. Em **Settings > Environment Variables**, adicione `AGT_ADMIN_TOKEN`: uma chave compartilhada aleatoria com pelo menos 32 caracteres. Ela identifica os clientes do mod; a 3.2.1 migra automaticamente as credenciais ja instaladas para uma conexao Lua local. Use somente letras, numeros, `_`, `-` ou `.` no token do cliente. A chave preparada para esta instalacao fica apenas nos arquivos privados de distribuicao, nunca neste repositorio.
 6. Opcionalmente configure `AGT_ALLOWED_ROOMS` com o endereco SA-MP, por exemplo `192.0.2.10:7777`. Para varios servidores, separe os enderecos por virgula. Sem essa variavel, os dados continuam separados por servidor, usando a chave compartilhada de acesso.
 7. Faca o deploy ou redeploy depois de alterar as variaveis. O cliente MoonLoader precisa acessar a API sem uma tela de login da Vercel; a propria API exige Bearer token. Ajuste **Deployment Protection** da implantacao de producao se o projeto estiver protegido pelo login da Vercel.
 8. Abra `https://SEU-PROJETO.vercel.app/api/health`. Deve responder `configured: true`. Esse endpoint verifica a presenca das variaveis; o acesso real ao Redis e validado na primeira sincronizacao do mod.
 
 ## Configurar os clientes
 
-Crie `MoonLoader/config/BulletTrack/AdminOnline.ini` com:
+Na 3.2.1, os administradores ja configurados usam `/agt update`, sem receber um novo ZIP nem criar `AdminOnline.ini`. O mod importa uma configuracao antiga valida ou usa `R2Credentials.curl` existente para autenticar em `POST /api/connect`. A rota exige a chave e o segredo R2 atuais via HTTP Basic sobre HTTPS, compara em tempo constante e limita tentativas por endereco de transporte. Ela devolve somente a conexao de cliente da API; nunca devolve credenciais de Redis.
 
-```ini
-[Online]
-Endpoint=https://SEU-PROJETO.vercel.app
-Token=CHAVE_COMPARTILHADA_DA_API
-```
+A conexao fica em memoria e e salva automaticamente como dados em `config/BulletTrack/ApiConnection.lua`. Esse arquivo nao e executado: o cliente reconhece apenas um literal estrito com Endpoint e Token. O INI antigo e opcional, usado apenas como origem de migracao quando existe. Uma instalacao sem qualquer credencial valida nao recebe acesso anonimo. As credenciais nao entram no GitHub nem no atualizador publico. Novas instalacoes devem receber uma credencial valida pelo mantenedor; a migracao evita redistribuir arquivos aos admins que ja possuem uma.
 
-O Endpoint e somente a origem, sem `/api/sync`. O cliente exige HTTPS e nunca manda a chave no texto do chat. Nao distribua as credenciais de administracao do Redis; somente a chave limitada da API entra no mod. URL e token devem ser configurados em todos os clientes que participarao da lista.
-
-O pacote de atualizacao publico preserva arquivos INI existentes e nao inclui credenciais. Na primeira instalacao desta funcao, os administradores precisam receber o INI do servico junto com o pacote privado. Depois do primeiro carregamento, a configuracao e relida em ate 30 segundos enquanto ainda estiver ausente; para trocar uma API ja configurada, recarregue o mod.
+O endpoint publico padrao e `https://agtmod-api.vercel.app`; `AGT_PUBLIC_ORIGIN` permite definir outra origem HTTPS na Vercel. As chaves R2 continuam sendo obtidas de `/api/storage` depois da autenticacao. Configuracoes do Redis permanecem exclusivamente no servidor.
 
 ## Menu e funcionamento
 
 - `/agt admins` abre/fecha a janela. Tambem ha um botao no `/agt config`.
 - Mostra nick, versao, modo Admin/CBF e voz ON/OFF. Versoes diferentes da sua ficam amarelas; isso nao presume qual e a ultima release publicada.
 - Heartbeat a cada 60 segundos com o painel fechado, consultas a cada 10 segundos com ele aberto e sincronizacoes extras para entrega de audio. As chamadas sao limitadas e usam espera progressiva em caso de erro.
-- Um administrador e considerado ativo por 120 segundos depois do ultimo contato com a API. Nao mostra quem nao instalou esta funcao ou nao possui o INI correto.
+- Um administrador e considerado ativo por 120 segundos depois do ultimo contato com a API. Nao mostra quem nao instalou esta funcao ou nao possui uma conexao valida.
 - A lista representa informacoes declaradas pelos mods autenticados com a chave compartilhada, e nao comprova permissao administrativa no servidor SA-MP.
 - O fluxo original `[AGT-A1]` de audio continua compativel. A API vincula o digest, remetente e anuncio recente a um identificador unico de envio. Nao mistura dois envios com o mesmo arquivo nem conta a reproducao de teste do proprio remetente.
 - Os estados sao **recebido**, **baixado**, **reproducao iniciada** e **falhou**. Reproducao iniciada significa que o dispositivo de audio aceitou o arquivo; nao comprova que o usuario ouviu.
@@ -42,6 +36,7 @@ O pacote de atualizacao publico preserva arquivos INI existentes e nao inclui cr
 
 ## Endpoints
 
+- `POST /api/connect`: migra clientes que comprovam a credencial R2 instalada; sem cache e com limite de tentativas.
 - `GET /api/health`: configuracao do servico, sem segredos.
 - `POST /api/sync`: Bearer token, JSON limitado a 16 KiB, identidade de sessao, presenca, publicacoes e confirmacoes. Campos e limites sao validados antes das operacoes no banco.
 

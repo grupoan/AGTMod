@@ -266,7 +266,7 @@ function M.newPresence(options)
  return setmetatable({ui=options.ui,encode=options.encode or tostring,decode=options.decode or tostring,
   now=options.now or clock.tick,wall=options.wall or os.time,id=options.id or M.onlineId,
   start=options.start or CurlJob.start,poll=options.poll or CurlJob.poll,
-  readConfig=options.readConfig or function()return{}end,version=options.version or'0.0.0',
+  readConfig=options.readConfig or R2.onlineConfig or function()return{}end,version=options.version or'0.0.0',
   window=options.ui and options.ui.ImBool(false)or{v=false},admins={},pending={},bindings={},publishQueue={},receipts={},
   status='Aguardando conexao.',nextAt=0,retryAt=0,failures=0},Presence)
 end
@@ -281,7 +281,7 @@ function Presence:configure()
  if not ok or type(config)~='table'then config={}end
  local endpoint=config.Endpoint;local token=config.Token
  if type(endpoint)~='string'or not endpoint:match('^https://[%w%.%-]+/?$')or type(token)~='string'or#token<32 or#token>256 or token:find('[^%w%._%-]')then
-  self.status='API nao configurada. Instale AdminOnline.ini fornecido com o pacote.';return false
+  self.status=R2.remoteStatus or'Aguardando vinculo automatico com a API.';return false
  end
  self.endpoint=endpoint:gsub('/$','');self.token=token;return true
 end
@@ -369,6 +369,10 @@ function Presence:update(actor,enabled)
   if not enabled then self.status='Presenca desativada em /agt config.'end
   return
  end
+ if self.room and R2.clientConnection and self.token~=R2.clientConnection.Token then
+  if self:configure()then self.retryAt=0 end
+ end
+ if not self.room and R2.clientConnection then self.retryAt=0 end
  if self.wall()<self.retryAt then return end
  for key,event in pairs(self.pending)do if clock.elapsed(now,event.queued)>90000 then self.pending[key]=nil end end
  for key,event in pairs(self.bindings)do if clock.elapsed(now,event.queued)>90000 then self.bindings[key]=nil end end

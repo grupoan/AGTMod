@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(76)
-script_version("3.2.0")
+script_version_number(77)
+script_version("3.2.1")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -164,7 +164,7 @@ local voice = VoiceMessage.new(function(message)
 end)
 adminOnline=VoiceMessage.newPresence({ui=var_0_3,encode=function(s)return u8(tostring(s))end,decode=function(s)return u8:decode(tostring(s))end,
  version=require('lib.BulletTrack.github_source').version,
- readConfig=function()local config=var_0_1.load({Online={Endpoint='',Token=''}},'BulletTrack/AdminOnline.ini');return config and config.Online or{}end})
+ readConfig=require('lib.BulletTrack.r2_prints').onlineConfig})
 voice.online=adminOnline
 voice.keyLabel=function()return keybinds:label("media")end
 printShare.cursorLabel=function()return keybinds:label("cursor")end

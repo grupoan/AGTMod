@@ -1,6 +1,7 @@
 package.path='mod/?.lua;'..package.path
 local jobs={};local token=string.rep('t',64)
-package.preload.inicfg=function()return{load=function()return{Online={Endpoint='https://api.example.com',Token=token}}end}end
+AdminGTConnection={Endpoint='https://api.example.com',Token=token}
+package.preload.inicfg=function()return{load=function()error('Embedded setup must not read an INI')end}end
 package.preload['lib.BulletTrack.curl_job']=function()return{start=function(args,_,_,_,input)local j={args=args,input=input};jobs[#jobs+1]=j;return j end,poll=function(j)return j.done end}end
 function decodeJson(s)return s end
 local R=require'lib.BulletTrack.r2_prints'
