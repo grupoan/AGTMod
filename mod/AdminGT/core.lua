@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(77)
-script_version("3.2.1")
+script_version_number(78)
+script_version("3.2.2")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -950,6 +950,12 @@ end
 local function stageObservedPlayer(id, report, save, confirmed)
 	local changed = watchedPlayerId ~= id
 	local old = not changed and observedPlayer or nil
+	-- Repeating /olhar for the same confirmed player may not produce another RPC.
+	-- A new ID or nickname still needs explicit server confirmation.
+	local sameIdentity=old and(not report or not report.nickname or cleanPlayerText(report.nickname)==old.nickname)
+	if old and not sameIdentity then changed=true;old=nil end
+	confirmed=confirmed==true or(spectatorConfirmed and sameIdentity)or false
+	if not confirmed then spectatorConfirmed=false end
 	if changed then
 		countdown = nil
 		vidaConfirm = nil
@@ -975,7 +981,7 @@ local function stageObservedPlayer(id, report, save, confirmed)
 		reporterId = report and report.reporterId or old and old.reporterId,
 		recordedAt = old and old.recordedAt or os.date("%d/%m/%Y %H:%M:%S"),
 		vitals = old and old.vitals or nil,
-		detailsLoaded = false
+		detailsLoaded = confirmed and old and old.detailsLoaded==true or false
 	}
 	local previous = pendingProfile and pendingProfile.id == id and pendingProfile or nil
 	pendingProfile = {id = id, report = report or previous and previous.report,
@@ -1056,10 +1062,19 @@ local function validObservedTarget()
 	return observedPlayer
 end
 
+local function observedTargetWarning()
+	local text="Nenhum jogador confirmado no /olhar."
+	if pendingProfile and watchedPlayerId==pendingProfile.id then
+		text=string.format("Aguardando %s do /olhar %d. Aguarde o painel confirmar.",
+			spectatorConfirmed and "os dados" or "a confirmacao do servidor",pendingProfile.id)
+	end
+	sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}"..text,-1)
+end
+
 local function sendObservedAction(command)
 	local profile = validObservedTarget()
 	if not profile then
-		sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Nenhum jogador confirmado no /olhar.", -1)
+		observedTargetWarning()
 		return
 	end
 	local text
@@ -1084,7 +1099,7 @@ end
 local function requestVida()
 	local profile = validObservedTarget()
 	if not profile then
-		sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Nenhum jogador confirmado no /olhar.", -1)
+		observedTargetWarning()
 		return
 	end
 	local now = getGameTimer()
@@ -1103,7 +1118,7 @@ local function sendReportNotice()
 	local profile = validObservedTarget()
 	if profile and rptAffiliation.blocked(profile.nickname)then return end
 	if not profile then
-		sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Nenhum jogador confirmado no /olhar.", -1)
+		observedTargetWarning()
 		return
 	end
 	if not profile.reporter or profile.reporter == "--" then
@@ -1177,7 +1192,7 @@ local function startObservedCountdown()
 	end
 	local profile = validObservedTarget()
 	if not profile then
-		sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Nenhum jogador confirmado no /olhar.", -1)
+		observedTargetWarning()
 		return
 	end
 	local now = getGameTimer()
@@ -1306,7 +1321,7 @@ local function requestVerip()
 	if not modules.GeoIP then return end
 	local profile = validObservedTarget()
 	if not profile then
-		sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Nenhum jogador confirmado no /olhar.", -1)
+		observedTargetWarning()
 		return
 	end
 	if ipLookup.pending and os.time() - ipLookup.pending.at <= VERIP_WAIT then return end

@@ -2,6 +2,8 @@
 
 Agenda semanal e atualizações da **versão normal** do mod de administração para GTA Torcidas / MoonLoader.
 
+Na **3.2.2**, repetir `/olhar` para o jogador atual preserva a confirmação já recebida, evitando bloquear os atalhos enquanto a conexão demora ou o servidor não repete o RPC. Trocar de jogador continua exigindo confirmação. [Detalhes da correção 3.2.2](docs/update-3.2.2.md).
+
 Na **3.2.1**, a conexão com a API é migrada automaticamente para um Lua local criado pelo mod. Os admins que já têm uma credencial instalada atualizam por `/agt update`, sem receber outro ZIP e sem precisar de `AdminOnline.ini`. O R2 continua sendo configurado pela Vercel; as chaves não entram na atualização pública. [Detalhes da correção 3.2.1](docs/update-3.2.1.md).
 
 Na **3.2.0**, o menu de admins reúne responsáveis por RPT, segunda opinião, recados e perfis na nuvem. A CBF compartilha partidas por estádio, e o R2 recebe sua configuração pela API ao conectar. [Detalhes da atualização 3.2.0](docs/update-3.2.0.md).
