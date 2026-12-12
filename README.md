@@ -2,6 +2,8 @@
 
 Agenda semanal e atualizações da **versão normal** do mod de administração para GTA Torcidas / MoonLoader.
 
+Na **3.1.3**, o chat administrativo destaca mencoes ao seu nick e palavras configuradas, com aviso na tela e som opcional. `/agt config` > **Mencoes no @ e torcida** configura apelido, palavras e sigla da torcida. RPTs contra sua propria torcida ficam ocultos do chat, fila, historico e leituras, reconhecendo variantes de prefixo como `[TOMA]`, `TOMA_` e `TOMA]`. Confira a torcida detectada, especialmente se seu nick usa uma tag de cargo. [Detalhes da atualizacao 3.1.3](docs/update-3.1.3.md).
+
 ## Filtrar RPTs
 
 `/agt rpt todos` seleciona denúncias vermelhas e de todas as outras cores. `/agt rpt cf` seleciona apenas as que não sejam vermelhas. O vermelho foi capturado do servidor como `0xFF0000AA` e é comparado pelos canais RGB, sem depender da transparência. O mod não precisa supor que todas as outras cores sejam roxas.

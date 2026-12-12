@@ -17,7 +17,7 @@ local function new(settings)
  ui.IsMouseDown=function()return calls.down or false end
  local env=setmetatable({var_0_3=ui,var_0_5={HudSettings=settings or{}},cf={},
   cleanPlayerText=function(v)return tostring(v or''):gsub('{%x+}',''):gsub('[%c]',' ')end,
-  rptFilter={mode='todos',isRed=function(v)return v=='0xFF0000AA'end},
+  rptFilter={mode='todos',isRed=function(v)return v=='0xFF0000AA'end},rptAffiliation={blocked=function()return false end},
   main_window_state={v=false},keybinds={resetInput=function()end,setContext=function()end,hudLabel=function()return 'X'end},F11={reset=function()end},
   modEnabled=true,modules={Hud=true},eventPrint={},printShare={},
   getScreenResolution=function()return 800,600 end,u8=function(s)return s end,
@@ -71,6 +71,8 @@ hud.drawSettings()
 check(not hud.editor.v,'Settings render without enabling drag mode')
 local recorder,network,networkCalls=new()
 network.var_0_2={};network.pendingTargets={}
+network.adminMentions={receive=function()end,localNick=function()return ''end}
+network.getGameTimer=function()return 0 end
 network.rptFilter.color=function(value)return value end
 network.rptFilter.accept=function()return true end
 network.reportedPlayerId=function()

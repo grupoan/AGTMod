@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(73)
-script_version("3.1.2")
+script_version_number(74)
+script_version("3.1.3")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -78,6 +78,7 @@ local moduleOptions = {
 	{"PrintShare", "Compartilhar e receber prints"},
 	{"Voice", "Mensagens de voz no @ (segurar tecla de midia)"},
 	{"RptReread", "Reler RPT do jogador em /olhar"},
+	{"AdminMentions", "Alertas de mencoes no chat @"},
 	{"AdminKeys", "Atalhos administrativos (teclas configuraveis)"},
 	{"GradeCF", "Criar as tres grades do CF (/agt gradecf)"}
 }
@@ -90,6 +91,8 @@ local var_0_5 = var_0_1.load({
 	VoiceSettings = {ActivationRevision = 0},
 	Keybinds = {},
 	HudSettings = {Scale=100,X=100,Y=20,Discreet=true},
+	AdminMentions = {Sound=true,Keywords="ajuda; urgente; cf",Alias=""},
+	ReportAffiliation = {Clan=""},
 	ReportFilter = {Mode = "todos"},
 	Me = {
 		ColorPedAFK = 1828657947,
@@ -317,6 +320,151 @@ local QUEUE_CLEAR_HOLD = 5000
 local queueClearHold = nil
 local VIDA_CONFIRM_WINDOW = 2000
 
+-- Admin chat mentions and local report affiliation policy.
+adminMentions = {notice=nil,lastSound=nil}
+function adminMentions.clean(value)
+ return tostring(value or ''):gsub('{(%x+)}',function(c)return (#c==6 or #c==8)and''or'{'..c..'}'end):gsub('[%c]',' ')
+end
+function adminMentions.fold(value)
+ return adminMentions.clean(value):lower():gsub('[\192-\222]',function(c)local b=c:byte();return b==215 and c or string.char(b+32)end)
+end
+function adminMentions.localNick()
+ if type(sampGetPlayerIdByCharHandle)~='function'or type(sampGetPlayerNickname)~='function'then return ''end
+ local ok,found,id=pcall(sampGetPlayerIdByCharHandle,PLAYER_PED)
+ if not ok or not found or not id then return ''end
+ local success,nick=pcall(sampGetPlayerNickname,id)
+ return success and adminMentions.clean(nick)or''
+end
+function adminMentions.word(text,term)
+ local from=1
+ while term~=''do
+  local a,b=text:find(term,from,true);if not a then return false end
+  local function letter(c)return c~=''and(c:match('[%w_]')~=nil or c:byte()>=128)end
+  if not letter(text:sub(a-1,a-1))and not letter(text:sub(b+1,b+1))then return true end
+  from=b+1
+ end
+ return false
+end
+var_0_5.AdminMentions=type(var_0_5.AdminMentions)=='table'and var_0_5.AdminMentions or{}
+adminMentions.settings=var_0_5.AdminMentions
+adminMentions.settings.Sound=adminMentions.settings.Sound~=false
+adminMentions.settings.Keywords=type(adminMentions.settings.Keywords)=='string'and adminMentions.clean(adminMentions.settings.Keywords):sub(1,240)or'ajuda; urgente; cf'
+adminMentions.settings.Alias=type(adminMentions.settings.Alias)=='string'and adminMentions.clean(adminMentions.settings.Alias):sub(1,24)or''
+function adminMentions.parse(text)
+ local clean=adminMentions.clean(text)
+ local payload=clean:match('^%s*%*%* Chat dos Admins?:%s*(.-)%s*%*%*%s*$')
+ if not payload or payload:find('[AGT-',1,true)then return end
+ local sender,body=payload:match('^([^%s:]+)%s+%(%d+%)%s*:%s*(.+)$')
+ if not sender then sender,body=payload:match('^([^%s:]+)%s*:%s*(.+)$')end
+ if sender and body then sender=sender:gsub('%(%d+%)$','');return sender,body,clean end
+end
+function adminMentions.receive(text,nick,now)
+ if not modules.AdminMentions then return end
+ local sender,body,clean=adminMentions.parse(text)
+ if not sender or adminMentions.fold(sender)==adminMentions.fold(nick)then return end
+ local folded=adminMentions.fold(body);local reason
+ if nick~=''and adminMentions.word(folded,adminMentions.fold(nick))then reason='Seu nick foi mencionado'end
+ local alias=adminMentions.settings.Alias:match('^%s*(.-)%s*$')
+ if not reason and alias~=''and adminMentions.word(folded,adminMentions.fold(alias))then reason='Seu apelido foi mencionado'end
+ if not reason then
+  for term in adminMentions.settings.Keywords:gmatch('[^;,]+')do
+   term=term:match('^%s*(.-)%s*$')
+   if term~=''and adminMentions.word(folded,adminMentions.fold(term))then reason='Palavra: '..term;break end
+  end
+ end
+ if not reason then return end
+ adminMentions.notice={sender=sender,body=body:sub(1,360),reason=reason,at=now}
+ local sound=adminMentions.settings.Sound and(not adminMentions.lastSound or(now-adminMentions.lastSound)%4294967296>=5000)
+ if sound then adminMentions.lastSound=now end
+ return clean,sound
+end
+function adminMentions.visible(now)
+ return modEnabled and modules.AdminMentions and adminMentions.notice and(now-adminMentions.notice.at)%4294967296<6000
+end
+function adminMentions.reset()adminMentions.notice=nil;adminMentions.lastSound=nil;adminMentions.pendingSound=nil end
+function adminMentions.draw(hidden)
+ if hidden or not adminMentions.visible(getGameTimer())or isPauseMenuActive()then return end
+ local ui=var_0_3;local sw,sh=getScreenResolution()
+ ui.SetNextWindowPos(ui.ImVec2(sw/2,sh*.14),ui.Cond.Always,ui.ImVec2(.5,0))
+ ui.SetNextWindowSize(ui.ImVec2(math.max(180,math.min(420,sw-24)),0),ui.Cond.Always)
+ local f=ui.WindowFlags
+ local flags=f.NoTitleBar+f.NoResize+f.NoMove+f.AlwaysAutoResize+f.NoSavedSettings+f.NoInputs+f.NoFocusOnAppearing
+ local visible=ui.Begin('##AdminGTMencao',nil,flags)
+ if visible then
+  ui.PushTextWrapPos(0)
+  ui.TextUnformatted(u8('CHAT ADMIN | '..adminMentions.notice.reason))
+  ui.Separator();ui.TextUnformatted(u8(adminMentions.notice.sender..': '..adminMentions.notice.body))
+  ui.PopTextWrapPos()
+ end
+ ui.End()
+end
+
+rptAffiliation={}
+var_0_5.ReportAffiliation=type(var_0_5.ReportAffiliation)=='table'and var_0_5.ReportAffiliation or{}
+rptAffiliation.settings=var_0_5.ReportAffiliation
+rptAffiliation.settings.Clan=type(rptAffiliation.settings.Clan)=='string'and rptAffiliation.settings.Clan:upper():gsub('[^A-Z0-9]',''):sub(1,12)or''
+function rptAffiliation.tag(nick)
+ nick=adminMentions.clean(nick):upper():gsub('^%s*%[?','')
+ local prefix,separator=nick:match('^([A-Z0-9]+)(.)')
+ if prefix and #prefix==1 and separator=='.'then
+  local dotted=nick:match('^([A-Z0-9%.]+)[%]_%[%-%s]')
+  if dotted then return dotted:gsub('%.','')end
+ end
+ if prefix and separator:match('[^A-Z0-9]')then return prefix end
+end
+function rptAffiliation.clan()
+ if rptAffiliation.settings.Clan~=''then return rptAffiliation.settings.Clan end
+ return rptAffiliation.tag(adminMentions.localNick())
+end
+function rptAffiliation.blocked(nick,clan)
+ if clan==nil then clan=rptAffiliation.clan()end
+ if not clan or clan==''then return false end
+ local clean=adminMentions.clean(nick):upper():gsub('^%s*%[?','')
+ local pattern='^'..clan:sub(1,1)..clan:sub(2):gsub('.',function(c)return '%.?'..c end)..'()'
+ local after=clean:match(pattern)
+ return after~=nil and(after>#clean or clean:sub(after,after):match('[^A-Z0-9]')~=nil)
+end
+function adminMentions.drawSettings()
+ local ui=var_0_3
+ if not ui.CollapsingHeader(u8('Mencoes no @ e torcida'))then return end
+ if not adminMentions.aliasInput then
+  adminMentions.aliasInput=ui.ImBuffer(128);adminMentions.aliasInput.v=u8(adminMentions.settings.Alias)
+  adminMentions.wordsInput=ui.ImBuffer(1024);adminMentions.wordsInput.v=u8(adminMentions.settings.Keywords)
+  adminMentions.clanInput=ui.ImBuffer(64);adminMentions.clanInput.v=rptAffiliation.settings.Clan
+ end
+ ui.PushTextWrapPos(0)
+ ui.TextUnformatted(u8('Seu nick completo e reconhecido automaticamente. Apelido e opcional.'))
+ ui.InputText('Apelido para mencoes',adminMentions.aliasInput)
+ ui.InputText('Palavras (separe por ;)',adminMentions.wordsInput)
+ local sound=ui.ImBool(adminMentions.settings.Sound)
+ local changed=ui.Checkbox('Som nas mencoes',sound)
+ ui.TextUnformatted(u8('RPTs contra sua torcida sao ocultados do chat e das leituras.'))
+ ui.TextUnformatted('Torcida detectada: '..(rptAffiliation.clan()or'nao identificada'))
+ ui.InputText('Sigla da torcida (vazio = detectar)',adminMentions.clanInput)
+ ui.TextUnformatted('Ex.: TOMA. Reconhece [TOMA], TOMA_, TOMA] e T.O.M.A].')
+ if changed or ui.Button('Salvar mencoes e torcida')then
+  local oldAlias,oldWords,oldSound,oldClan=adminMentions.settings.Alias,adminMentions.settings.Keywords,adminMentions.settings.Sound,rptAffiliation.settings.Clan
+  local clan=adminMentions.clanInput.v:upper():gsub('[^A-Z0-9]',''):sub(1,12)
+  adminMentions.settings.Alias=adminMentions.clean(u8:decode(adminMentions.aliasInput.v)):sub(1,24)
+  adminMentions.settings.Keywords=adminMentions.clean(u8:decode(adminMentions.wordsInput.v)):sub(1,240)
+  adminMentions.settings.Sound=sound.v;rptAffiliation.settings.Clan=clan
+  local ok,saved=pcall(SaveToINI)
+  if not ok or saved==false then
+   adminMentions.settings.Alias,adminMentions.settings.Keywords,adminMentions.settings.Sound,rptAffiliation.settings.Clan=oldAlias,oldWords,oldSound,oldClan
+   adminMentions.status='Falha ao salvar; configuracao anterior preservada.'
+  else
+   adminMentions.clanInput.v=clan;adminMentions.status='Mencoes e torcida salvas.'
+  end
+ end
+ if adminMentions.status then ui.TextUnformatted(u8(adminMentions.status))end
+ ui.PopTextWrapPos()
+end
+-- End admin chat mentions and affiliation policy.
+
+
+
+
+
 -- The red constant was captured from a real ReportSystem packet, not inferred
 -- from the text. Every other packet color belongs to the non-red selection.
 local rptFilter={red='0xFF0000AA',serial=0}
@@ -329,16 +477,17 @@ function rptFilter.color(value)
 	return string.format('0x%08X',math.floor(number)%4294967296)
 end
 function rptFilter.accept(info)
-	return rptFilter.mode=='todos' or not info or not rptFilter.isRed(info.rptColor)
+	return not(info and rptAffiliation.blocked(info.nickname))and(rptFilter.mode=='todos' or not info or not rptFilter.isRed(info.rptColor))
 end
 function rptFilter.isRed(color)
 	return type(color)=='string' and color:sub(1,8)==rptFilter.red:sub(1,8)
 end
 function rptFilter.view()
 	local visible={}
+	local clan=rptAffiliation.clan()or false
 	for _,entry in ipairs(reportQueue) do
 		local item=rptFilter.mode=='todos' and entry or entry.cf
-		if item then visible[#visible+1]=item end
+		if item and not rptAffiliation.blocked(item.nickname,clan)then visible[#visible+1]=item end
 	end
 	table.sort(visible,function(a,b)return (a.order or 0)<(b.order or 0) end)
 	return visible
@@ -599,6 +748,7 @@ end
 
 -- Guarda denuncias que nao foram atendidas; repetidas somam no contador.
 local function queueReport(id, info)
+	if rptAffiliation.blocked(info.nickname)then return end
 	local entry
 	for index, item in ipairs(reportQueue) do
 		if item.id == id then
@@ -806,6 +956,7 @@ end
 -- Avisa no chat da administracao qual denuncia esta sendo atendida.
 local function sendReportNotice()
 	local profile = validObservedTarget()
+	if profile and rptAffiliation.blocked(profile.nickname)then return end
 	if not profile then
 		sampAddChatMessage("{8c8c8c}AdminGT: {FFFFFF}Nenhum jogador confirmado no /olhar.", -1)
 		return
@@ -1134,9 +1285,15 @@ function var_0_2.onServerMessage(color, text)
 	if not modEnabled then return end
 	if modules.PrintShare then printShare:receive(text) end
 	if modules.Voice then voice:receive(text) end
+	local mention,beep=adminMentions.receive(text,adminMentions.localNick(),getGameTimer())
+	if mention then
+		if beep then adminMentions.pendingSound=true end
+		return {0xFFCB77FF,"{FFCB77}[AGT @] "..mention}
+	end
 	if modules.GeoIP and ipLookup.pending and handleVeripMessage(text) then return end
 	local targetId, info = reportedPlayerId(text)
 	if targetId == nil then return end
+	if rptAffiliation.blocked(info.nickname)then return false end
 
 	info.rptColor=rptFilter.color(color)
 	hudUI.record(info.nickname,'RPT',info.reason..' / por '..info.reporter,info.rptColor)
@@ -1201,6 +1358,7 @@ function var_0_2.onConnectionLost()
 	if cf.monitor.enabled then cf.disconnectReason = "conexao encerrada"; cf.monitor.players = {}; cf.monitor.alerts = {} end
 	printShare:reset()
 	voice:reset()
+	adminMentions.reset()
 	weaponMonitor:clearConnection()
 	pendingConnectionNotice = "Conexao perdida (evento recebido do SA-MP)."
 	reportQueue = {}
@@ -1212,6 +1370,7 @@ function var_0_2.onConnectionClosed()
 	if cf.monitor.enabled then cf.disconnectReason = "conexao encerrada"; cf.monitor.players = {}; cf.monitor.alerts = {} end
 	printShare:reset()
 	voice:reset()
+	adminMentions.reset()
 	weaponMonitor:clearConnection()
 	pendingConnectionNotice = "Conexao encerrada (evento recebido do SA-MP)."
 	reportQueue = {}
@@ -1223,6 +1382,7 @@ function var_0_2.onConnectionRejected(reason)
 	if cf.monitor.enabled then cf.disconnectReason = "conexao encerrada"; cf.monitor.players = {}; cf.monitor.alerts = {} end
 	printShare:reset()
 	voice:reset()
+	adminMentions.reset()
 	weaponMonitor:clearConnection()
 	pendingConnectionNotice = "Conexao rejeitada pelo servidor; motivo=" .. tostring(reason)
 	reportQueue = {}
@@ -1279,8 +1439,9 @@ function hudUI.record(nickname,kind,detail,color)
 end
 function hudUI.recent(nickname)
 	local visible={}
+	local blocked=rptAffiliation.blocked(nickname)
 	for _,entry in ipairs(hudUI.history[cleanPlayerText(nickname):lower()]or{})do
-		if entry.kind~='RPT' or rptFilter.mode~='cf' or not rptFilter.isRed(entry.color)then visible[#visible+1]=entry end
+		if entry.kind~='RPT' or(not blocked and(rptFilter.mode~='cf' or not rptFilter.isRed(entry.color)))then visible[#visible+1]=entry end
 	end
 	return visible
 end
@@ -1854,6 +2015,8 @@ local function setModuleEnabled(key, enabled)
 		printShare:reset()
 	elseif key == "Voice" and not enabled then
 		voice:reset()
+	elseif key == "AdminMentions" and not enabled then
+		adminMentions.reset()
 	elseif key == "AdminKeys" and not enabled then
 		countdown, vidaConfirm = nil, nil
 	end
@@ -2064,6 +2227,7 @@ local function processAdminRuntime()
 	if report.repeatCurrent and (not modules.RptReread or not spectatorConfirmed or targetId ~= watchedPlayerId) then return end
 	local ok, message = pcall(function()
 		if sampIsPlayerConnected(targetId) then
+			if rptAffiliation.blocked(sampGetPlayerNickname(targetId))then return end
 			sendingObservationCommand = true
 			local sent, sendError = pcall(sampSendChat, "/olhar " .. targetId)
 			sendingObservationCommand = false
@@ -2592,6 +2756,10 @@ function main()
 
 	while true do
 		wait(1)
+		if adminMentions.pendingSound then
+			adminMentions.pendingSound=nil
+			if modEnabled and modules.AdminMentions and adminMentions.settings.Sound then pcall(addOneOffSound,0,0,0,1052)end
+		end
 		if not main_window_state.v then keybinds.waiting=nil end
 		local keysChanged=keybinds:apply(SaveToINI)
 		if keybinds.restoreRequested then keybinds.restoreRequested=nil;keysChanged=keybinds:restore(SaveToINI) or keysChanged end
@@ -2637,7 +2805,7 @@ function main()
 		end
 		local showPrint = connected and modEnabled and modules.PrintShare and not printShare.capturing and not eventPrint.hideHud
 			and (printShare.viewer.v or #printShare.notice > 0)
-		var_0_3.Process = referee.logWindow.v or hudUI.cursor or hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or showPrint or (agenda.enabled and agenda.window.v and not eventPrint.hideHud and not printShare.capturing)
+		var_0_3.Process = adminMentions.visible(getGameTimer()) or referee.logWindow.v or hudUI.cursor or hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or showPrint or (agenda.enabled and agenda.window.v and not eventPrint.hideHud and not printShare.capturing)
 		var_0_3.ShowCursor = referee.logWindow.v or hudUI.cursor or hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or (showPrint and (printShare.cursor or printShare.viewer.v)) or false
 		var_0_3.DisableInput = not var_0_3.ShowCursor
 		_, ID = sampGetPlayerIdByCharHandle(PLAYER_PED)
@@ -2656,6 +2824,7 @@ function main()
 end
 
 function var_0_3.OnDrawFrame()
+	adminMentions.draw(eventPrint.hideHud or printShare.capturing)
 	cf:draw()
 	referee:drawLog()
 	forum:draw()
@@ -2689,6 +2858,7 @@ function var_0_3.OnDrawFrame()
 		var_0_3.TextUnformatted(shootingMode and "Modo tiro: ATIVADO | /agt volta ao menu reduzido."
 			or "Menu reduzido | /agt modotiro abre tiros e armas.")
 		hudUI.drawSettings()
+		adminMentions.drawSettings()
 		keybinds:draw(var_0_3,SaveToINI)
 		var_0_3.TextUnformatted("Filtro de RPT: "..rptFilter.mode:upper().." | /agt rpt todos | /agt rpt cf")
 		if var_0_3.CollapsingHeader("Agenda CF e atualizacoes") then
