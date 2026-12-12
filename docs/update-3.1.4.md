@@ -1,6 +1,6 @@
 # AdminGT 3.1.4 — admins online e entrega de audio
 
-Versao preparada para ativacao depois do deploy da API e da distribuicao de `AdminOnline.ini`. A implantacao do servico na Vercel e uma etapa separada da montagem deste pacote.
+API de presenca e entrega implantada em `https://agtmod-api.vercel.app`, com Vercel Functions e Upstash Redis. O pacote privado completo inclui `AdminOnline.ini` configurado; quem atualizar pelo comando precisa receber esse INI uma vez em `MoonLoader/config/BulletTrack/`, pois o atualizador publico preserva e nao distribui credenciais.
 
 - Novo comando `/agt admins` e botao no `/agt config` para uma janela compacta com nick, versao, modo Admin/CBF e voz ON/OFF.
 - Versoes diferentes da sua aparecem em amarelo.
@@ -14,4 +14,4 @@ Versao preparada para ativacao depois do deploy da API e da distribuicao de `Adm
 
 Deploy: [services/admin-online/README.md](../services/admin-online/README.md).
 
-Validacao local: testes da API, protocolo, expiracao, isolamento entre servidores, confirmacoes, falhas de reproducao e interface com APIs de jogo simuladas. O funcionamento na Vercel e a aparencia no GTA precisam ser conferidos apos a implantacao.
+Validacao: testes locais da API, protocolo, expiracao, isolamento entre servidores, confirmacoes, falhas de reproducao e interface com APIs de jogo simuladas. Testes reais em Vercel + Upstash confirmaram autenticacao, lista de admins, versoes e estados de entrega; o cliente Lua tambem foi exercitado com BCrypt e curl nativos do Windows, sem iniciar o GTA ou o microfone. Os dados de teste foram removidos. A aparencia e o audio efetivo em dois clientes do GTA ainda precisam ser conferidos no jogo.
