@@ -1,4 +1,5 @@
 import { RETAIN_SECONDS } from './service.mjs';
+import { teamRedis } from './team-redis.mjs';
 
 const RATE = `local n=redis.call('INCR',KEYS[1]);if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1])end;return n`;
 const RECEIPT = `local ranks={received=1,downloaded=2,failed=3,playing=4};local old=redis.call('HGET',KEYS[1],ARGV[1]);local new=cjson.decode(ARGV[2]);if old and (ranks[cjson.decode(old).status]or 0)>(ranks[new.status]or 0)then return 0 end;redis.call('HSET',KEYS[1],ARGV[1],ARGV[2]);redis.call('EXPIRE',KEYS[1],ARGV[3]);return 1`;
@@ -49,3 +50,4 @@ export class RedisStore {
     return (await this.command('MGET',...ids.map(id => this.key(room,`audio:${id}`)))).filter(Boolean).map(JSON.parse);
   }
 }
+Object.assign(RedisStore.prototype,teamRedis);

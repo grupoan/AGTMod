@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { TeamService, validateTeam, TeamInputError } from './team.mjs';
 
 export const ACTIVE_MS = 120_000;
 export const RETAIN_SECONDS = 7 * 24 * 3600;
@@ -41,6 +42,8 @@ export function validate(input, allowedRooms = '') {
     assert(r.error === undefined || errors.has(r.error), 'invalid_audio_error');
   }
   assert(input.lastSent === undefined || hex(input.lastSent, 32), 'invalid_last_audio');
+  assert(input.wantStorage===undefined || typeof input.wantStorage==='boolean','invalid_storage_request');
+  if(input.team!==undefined){try{validateTeam(input.team,a);}catch(e){if(e instanceof TeamInputError)throw new ApiError(400,e.message);throw e;}}
   return input;
 }
 
@@ -96,6 +99,7 @@ export class OnlineService {
     }
     // Nick/session/version are client-reported observations, not proof of a server admin role.
     const admins = input.wantAdmins ? [...byNick.values()].sort((a,b) => a.nick.localeCompare(b.nick)).map(a => ({ nick:a.nick, version:a.version, mode:a.mode, voice:a.voice, lastSeen:a.lastSeen })) : [];
-    return { schema:1, serverTime:now, activeForSeconds:ACTIVE_MS/1000, admins, messages, delivery, accepted };
+    const team=input.team?await new TeamService(this.store).sync(input.team,{room,actor:{...actor,ownerKey:input.actor.ownerKey,clan:input.actor.clan},now}):undefined;
+    return { schema:1, serverTime:now, activeForSeconds:ACTIVE_MS/1000, admins, messages, delivery, accepted, ...(team?{team}:{}) };
   }
 }

@@ -102,7 +102,7 @@ test('HTTP endpoint rejects invalid methods/auth/body before touching the databa
    [{method:'POST',headers:{}},401],
    [{method:'POST',headers:{authorization:'Bearer '+'s'.repeat(32),'content-type':'text/plain'}},415],
    [{method:'POST',headers:{authorization:'Bearer '+'s'.repeat(32),'content-type':'application/json'},body:'{bad'},400],
-   [{method:'POST',headers:{authorization:'Bearer '+'s'.repeat(32),'content-type':'application/json'},body:'x'.repeat(16385)},413],
+   [{method:'POST',headers:{authorization:'Bearer '+'s'.repeat(32),'content-type':'application/json'},body:'x'.repeat(32769)},413],
   ]){const res=response();await handler(req,res);assert.equal(res.code,code);assert.equal(res.headers['Cache-Control'],'no-store');assert(!JSON.stringify(res.data).includes('ssss'));}
  }finally{if(previous===undefined)delete process.env.AGT_ADMIN_TOKEN;else process.env.AGT_ADMIN_TOKEN=previous;}
 });

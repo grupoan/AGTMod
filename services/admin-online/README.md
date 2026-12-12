@@ -49,6 +49,24 @@ Credenciais de Redis ficam apenas no ambiente da Vercel. Os erros publicos nao i
 
 ## Testes
 
+## Equipe, perfis e CBF compartilhada (3.2.0)
+
+O mesmo `POST /api/sync` aceita uma secao opcional `team` de schema 1, preservando clientes 3.1.4. A chave individual de vinculo, gerada no mod e persistida em `Settings.ini`, identifica a propriedade das operacoes e dos perfis; ela nao e incluida no backup. O banco usa o hash dessa chave. O nick e a permissao de usar comandos no SA-MP continuam sendo declarados pelo cliente e conferidos pelo proprio servidor do jogo.
+
+Recados incluem confirmacao de leitura; pedidos de segunda opiniao podem ser aceitos e encerrados; o responsavel por RPT e reservado atomicamente no Redis, com renovacao e expiracao de dois minutos. O bloqueio da propria torcida considera o denunciado, incluindo variantes de prefixo, e vale para operacoes e listas de RPT/ajuda.
+
+Perfis guardam somente teclas publicas, modulos publicos e posicoes dos paineis. Credenciais, sessao do forum, codigo de vinculo e extensao privada sao recusados pelo validador. Cada identidade pode guardar ate 20 perfis; revisoes evitam sobrescrever uma alteracao simultanea. O codigo de vinculo permite acessar os mesmos perfis em outro computador.
+
+Partidas CBF sao compartilhadas por estadio (`ls`, `sf`, `lv`), com revisao atomica. Somente o autor da acao executa os comandos no jogo. Outros clientes recebem os dados publicos de placar, cartoes e estatisticas, sem filas locais de expulsao ou de resumo. Conflitos exigem nova conferência do placar. Uma falha local tenta reverter somente a propria revisao; se outra acao ja ocorreu, a operacao e marcada como incerta para revisao, sem sobrescrever mudancas de outro arbitro.
+
+## Dados R2 pela API
+
+Configure na Vercel as cinco variaveis `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT`, `R2_BUCKET` e `R2_PUBLIC_URL`. A rota `POST /api/storage` exige o mesmo Bearer token dos clientes, aplica limite de consultas e devolve a configuracao via HTTPS com cache desativado. Conforme a configuracao escolhida para este projeto, os administradores autenticados recebem as credenciais de upload; nao se trata de uma URL pre-assinada.
+
+O mod busca esses dados ao conectar e os mantem somente em memoria. O curl recebe as credenciais pela entrada padrao; `R2Credentials.curl` deixa de ser necessario nos novos pacotes. `/api/health` informa `teamSchema` e `storageConfigured` sem divulgar segredos. As variaveis de Redis permanecem exclusivas do servidor e nunca sao devolvidas ao mod.
+
+## Testes locais
+
 ```powershell
 cd services/admin-online
 npm test
