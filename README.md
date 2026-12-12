@@ -2,6 +2,8 @@
 
 Agenda semanal e atualizações da **versão normal** do mod de administração para GTA Torcidas / MoonLoader.
 
+A **3.1.4** prepara `/agt admins`, com uma lista compacta dos admins usando o mod, versoes, modo e voz, alem de confirmacoes do ultimo audio por HTTPS. A API fica em [`services/admin-online`](services/admin-online/README.md), pronta para deploy na Vercel com Upstash Redis. Essa funcao requer a API implantada e `config/BulletTrack/AdminOnline.ini` no pacote privado. O fluxo de audio existente continua funcionando enquanto o servico nao estiver configurado. [Detalhes da versao preparada](docs/update-3.1.4.md).
+
 Na **3.1.3**, o chat administrativo destaca mencoes ao seu nick e palavras configuradas, com aviso na tela e som opcional. `/agt config` > **Mencoes no @ e torcida** configura apelido, palavras e sigla da torcida. RPTs contra sua propria torcida ficam ocultos do chat, fila, historico e leituras, reconhecendo variantes de prefixo como `[TOMA]`, `TOMA_` e `TOMA]`. Confira a torcida detectada, especialmente se seu nick usa uma tag de cargo. [Detalhes da atualizacao 3.1.3](docs/update-3.1.3.md).
 
 ## Filtrar RPTs

@@ -11,6 +11,9 @@ backups/
 __pycache__/
 dist/
 .env*
+!**/.env.example
+.vercel/
+node_modules/
 
 # Personal optional extension: never commit or publish.
 **/autoolhar_private.lua

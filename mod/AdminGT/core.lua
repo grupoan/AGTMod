@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(74)
-script_version("3.1.3")
+script_version_number(75)
+script_version("3.1.4")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -77,6 +77,7 @@ local moduleOptions = {
 	{"ModUpdates", "Atualizacao automatica pelo GitHub"},
 	{"PrintShare", "Compartilhar e receber prints"},
 	{"Voice", "Mensagens de voz no @ (segurar tecla de midia)"},
+	{"OnlineAdmins", "Admins online e entrega de audio (/agt admins)"},
 	{"RptReread", "Reler RPT do jogador em /olhar"},
 	{"AdminMentions", "Alertas de mencoes no chat @"},
 	{"AdminKeys", "Atalhos administrativos (teclas configuraveis)"},
@@ -160,6 +161,10 @@ end)
 local voice = VoiceMessage.new(function(message)
 	sampAddChatMessage("{8c8c8c}AdminGT Voz: {FFFFFF}" .. message, -1)
 end)
+adminOnline=VoiceMessage.newPresence({ui=var_0_3,encode=function(s)return u8(tostring(s))end,decode=function(s)return u8:decode(tostring(s))end,
+ version=require('lib.BulletTrack.github_source').version,
+ readConfig=function()local config=var_0_1.load({Online={Endpoint='',Token=''}},'BulletTrack/AdminOnline.ini');return config and config.Online or{}end})
+voice.online=adminOnline
 voice.keyLabel=function()return keybinds:label("media")end
 printShare.cursorLabel=function()return keybinds:label("cursor")end
 local voiceFocused = true
@@ -1474,7 +1479,7 @@ end
 function hudUI.drawCursor()
 	if not hudUI.cursor then return end
 	if not modEnabled or not(modules.Hud or(agenda and agenda.enabled and agenda.window.v))or not voiceFocused then hudUI.closeCursor(false);return end
-	if main_window_state.v or hudUI.editor.v or cf.window.v or forum:isOpen() or (referee and referee.logWindow.v)
+	if main_window_state.v or (adminOnline and adminOnline.window.v)or hudUI.editor.v or cf.window.v or forum:isOpen() or (referee and referee.logWindow.v)
 		or printShare.viewer.v or printShare.cursor or eventPrint.hideHud or printShare.capturing then
 		hudUI.closeCursor(true);return
 	end
@@ -2015,6 +2020,8 @@ local function setModuleEnabled(key, enabled)
 		printShare:reset()
 	elseif key == "Voice" and not enabled then
 		voice:reset()
+	elseif key == "OnlineAdmins" and not enabled then
+		adminOnline:reset()
 	elseif key == "AdminMentions" and not enabled then
 		adminMentions.reset()
 	elseif key == "AdminKeys" and not enabled then
@@ -2044,7 +2051,7 @@ local function processAdminKeys()
 	local numpadEnter=pressed[0x100D]
 	ipLookup.numpadEnter=false
 
-	if not voiceFocused or main_window_state.v or cf.window.v or forum:isOpen() or (agenda:isOpen() and not hudUI.cursor) or (referee and(referee:busy()or referee.logWindow.v)) or interfaceInputActive(sampIsChatInputActive)
+	if not voiceFocused or main_window_state.v or adminOnline.window.v or cf.window.v or forum:isOpen() or (agenda:isOpen() and not hudUI.cursor) or (referee and(referee:busy()or referee.logWindow.v)) or interfaceInputActive(sampIsChatInputActive)
 		or interfaceInputActive(sampIsDialogActive)
 		or interfaceInputActive(isSampfuncsConsoleActive)
 		or interfaceInputActive(isPauseMenuActive) then
@@ -2748,11 +2755,18 @@ function main()
 	Register_CMD()
 	updater.canReload=function()
 		return not eventPrint.busy and not eventPrint.state and #eventPrint.jobs==0 and #eventPrint.pending==0
-			and watchedPlayerId==nil and not referee:busy()and not(referee.state.summaryPending=='1'and not referee.summaryHeld)and not hudUI.cursor and not hudUI.editor.v and not voice.record and not voice.upload and not voice.download and not voice.playing
+			and watchedPlayerId==nil and not adminOnline.job and not referee:busy()and not(referee.state.summaryPending=='1'and not referee.summaryHeld)and not hudUI.cursor and not hudUI.editor.v and not voice.record and not voice.upload and not voice.download and not voice.playing
 			and not printShare.capturing and not printShare.upload and not forum.active and not forum.network and not gradeCF.active
 	end
 	if AdminGTLoader and not AdminGTLoader.healthy() then error("Falha ao confirmar versao no loader.ini") end
 	local voiceDirectory = observationLogPath()
+    adminOnline.actor=function()
+        if not isSampAvailable()then return end
+        local ip,port=sampGetCurrentServerAddress()
+        local nick=adminMentions.localNick()
+        if type(ip)~='string'or not tonumber(port)or nick==''then return end
+        return {room=ip..':'..tostring(port),nick=u8(nick),mode=hudUI.settings.Mode,voice=modules.Voice==true}
+    end
 
 	while true do
 		wait(1)
@@ -2768,6 +2782,8 @@ function main()
 		processAdminRuntime()
 		processObsBridge()
 		processEventUploads()
+        local onlineOk=pcall(function()adminOnline:update(adminOnline.actor(),modEnabled and modules.OnlineAdmins)end)
+        if not onlineOk then adminOnline:fail()end
 		hudUI.syncAgendaCursor()
 		agenda:update()
 		local cbfOk,cbfError=pcall(referee.update,referee)
@@ -2784,7 +2800,7 @@ function main()
 
 		local connected = isSampAvailable()
 		local voiceEnabled = connected and modEnabled and modules.Voice
-		local canUseF11 = connected and modEnabled and voiceFocused and not hudUI.cursor and not hudUI.editor.v and not referee:busy()and not referee.logWindow.v and not main_window_state.v and not cf.window.v and not forum:isOpen() and not agenda:isOpen()
+		local canUseF11 = connected and modEnabled and voiceFocused and not hudUI.cursor and not hudUI.editor.v and not referee:busy()and not referee.logWindow.v and not main_window_state.v and not adminOnline.window.v and not cf.window.v and not forum:isOpen() and not agenda:isOpen()
 			and not printShare.viewer.v and not printShare.cursor and not eventPrint.busy and not printShare.capturing
 			and not interfaceInputActive(sampIsChatInputActive) and not interfaceInputActive(sampIsDialogActive)
 			and not interfaceInputActive(isSampfuncsConsoleActive) and not interfaceInputActive(isPauseMenuActive)
@@ -2805,8 +2821,8 @@ function main()
 		end
 		local showPrint = connected and modEnabled and modules.PrintShare and not printShare.capturing and not eventPrint.hideHud
 			and (printShare.viewer.v or #printShare.notice > 0)
-		var_0_3.Process = adminMentions.visible(getGameTimer()) or referee.logWindow.v or hudUI.cursor or hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or showPrint or (agenda.enabled and agenda.window.v and not eventPrint.hideHud and not printShare.capturing)
-		var_0_3.ShowCursor = referee.logWindow.v or hudUI.cursor or hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or (showPrint and (printShare.cursor or printShare.viewer.v)) or false
+		var_0_3.Process = adminOnline.window.v or adminMentions.visible(getGameTimer()) or referee.logWindow.v or hudUI.cursor or hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or showPrint or (agenda.enabled and agenda.window.v and not eventPrint.hideHud and not printShare.capturing)
+		var_0_3.ShowCursor = adminOnline.window.v or referee.logWindow.v or hudUI.cursor or hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or (showPrint and (printShare.cursor or printShare.viewer.v)) or false
 		var_0_3.DisableInput = not var_0_3.ShowCursor
 		_, ID = sampGetPlayerIdByCharHandle(PLAYER_PED)
 		cf.localId = ID
@@ -2827,13 +2843,14 @@ function var_0_3.OnDrawFrame()
 	adminMentions.draw(eventPrint.hideHud or printShare.capturing)
 	cf:draw()
 	referee:drawLog()
+	if not eventPrint.hideHud and not printShare.capturing then adminOnline:draw()end
 	forum:draw()
 	if not eventPrint.hideHud and not printShare.capturing then agenda:draw() end
 	local var_2_0, var_2_1 = getScreenResolution()
 	hudUI.drawCursor()
 	hudUI.drawEditor()
 	if printShare.connected and modEnabled and modules.PrintShare and not eventPrint.hideHud then
-		printShare:draw(var_2_0, var_2_1, printShare.cursor or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen())
+		printShare:draw(var_2_0, var_2_1, printShare.cursor or main_window_state.v or cf.window.v or forum:isOpen() or adminOnline.window.v or agenda:isOpen())
 	end
 
 	if main_window_state.v then
@@ -2859,6 +2876,7 @@ function var_0_3.OnDrawFrame()
 			or "Menu reduzido | /agt modotiro abre tiros e armas.")
 		hudUI.drawSettings()
 		adminMentions.drawSettings()
+		if var_0_3.Button('Admins online (/agt admins)')then adminOnline:open()end
 		keybinds:draw(var_0_3,SaveToINI)
 		var_0_3.TextUnformatted("Filtro de RPT: "..rptFilter.mode:upper().." | /agt rpt todos | /agt rpt cf")
 		if var_0_3.CollapsingHeader("Agenda CF e atualizacoes") then
@@ -3139,6 +3157,7 @@ function Register_CMD()
 			main_window_state.v = wasShooting or not main_window_state.v
 			return
 		end
+		if args:lower()=='admins'then adminOnline:open();return end
 		if args:lower()=='painel' then
 			if modEnabled and modules.Hud then hudUI.startEdit()else eventMessage('Ative o mod e o painel em /agt config.')end
 			return
