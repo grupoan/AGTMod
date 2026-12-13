@@ -361,8 +361,16 @@ function Referee:commit(kind,command,changes,detail)
    if ok then self.sharedRevision=result.revision end
    if self.sharedResult then self.sharedResult(ok)end
   end
-  local ok,accepted=pcall(self.sharedCommit,kind,command,nextState,detail,done,approvedChanges)
-  if not ok or not accepted then self.sharedPending=false;return self:notice('Nao foi possivel sincronizar a acao CBF.')end
+  local ok,accepted,reason=pcall(self.sharedCommit,kind,command,nextState,detail,done,approvedChanges)
+  if not ok or not accepted then
+   completed=true;self.sharedPending=false
+   if not ok then
+    print('[AdminGT CBF] Falha ao preparar sincronizacao: '..tostring(accepted))
+    self:_record('FALHA','SINCRONIZACAO',nil,old,'Erro interno ao preparar a acao; nenhum comando enviado.')
+    return self:notice('Erro ao preparar a sincronizacao CBF. Veja moonloader.log.')
+   end
+   return self:notice(reason or'Nao foi possivel sincronizar a acao CBF.')
+  end
   return true
  end
  if not self:_record('PREPARADO',kind,command,nextState,detail)then return self:notice('LOG indisponivel. Nenhum comando foi enviado.')end

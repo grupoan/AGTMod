@@ -73,6 +73,7 @@ local recorder,network,networkCalls=new()
 network.var_0_2={};network.pendingTargets={}
 network.adminMentions={receive=function()end,localNick=function()return ''end}
 network.getGameTimer=function()return 0 end
+network.adminOnline={now=function()return 70000000 end}
 network.rptFilter.color=function(value)return value end
 network.rptFilter.accept=function()return true end
 network.reportedPlayerId=function()

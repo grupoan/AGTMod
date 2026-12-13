@@ -453,7 +453,7 @@ function Team:key()return self.options.identity and self.options.identity()end
 function Team:queue(op,fields,callback)
  if not self.parent.session or not self:key()or not self.ready then self.status='Aguarde a sincronizacao da equipe.';return false end
  if#self.actions>=12 then self.status='Aguarde as operacoes pendentes.';return false end
- local a={op=op,requestId=self.parent.id()};if not a.requestId then return false end
+ local a={op=op,requestId=self.parent.id()};if not a.requestId then self.status='Falha ao gerar identificador da operacao.';return false end
  for k,v in pairs(fields or{})do a[k]=v end
  self.actions[#self.actions+1]={value=a,callback=callback,at=self.parent.now()};self.parent.nextAt=0;return a.requestId
 end

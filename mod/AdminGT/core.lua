@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(78)
-script_version("3.2.2")
+script_version_number(79)
+script_version("3.2.3")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -547,7 +547,11 @@ function adminTeam.hydrate(force)
 end
 function adminTeam.bindReferee()
  referee.sharedCommit=function(kind,command,candidate,detail,done,changes)
-  if not adminTeam.api.ready or not adminOnline.lastSuccess or require('lib.BulletTrack.obs_codec').elapsed(getGameTimer(),adminOnline.lastSuccess)>20000 then referee.sharedPending=false;return referee:notice('Aguarde a API para alterar a partida compartilhada.')end
+  if not modules.OnlineAdmins then return false,'Ative Admins online e equipe em /agt config.'end
+  if not adminTeam.api.ready then return false,'Aguarde a conexao da equipe em /agt admins.'end
+  if not adminOnline.lastSuccess or require('lib.BulletTrack.obs_codec').elapsed(adminOnline.now(),adminOnline.lastSuccess)>20000 then
+   adminOnline.nextAt=0;return false,'Aguardando atualizar a API. Aguarde sincronizar e tente novamente.'
+  end
   if kind=='TIMES'then candidate.match=VoiceMessage.onlineId();changes.match=candidate.match end
   local id
   id=adminTeam.api:queue('cbf_commit',{city=candidate.city,revision=referee.sharedRevision or 0,kind=kind,state=adminTeam.share(candidate),detail=u8((detail or''):sub(1,120))},function(r)
@@ -556,7 +560,7 @@ function adminTeam.bindReferee()
    if uncertain then adminTeam.api:queue('cbf_revert',{city=candidate.city,commitId=id})end
    if not r.ok then adminTeam.hydrate()end
   end)
-  if not id then referee.sharedPending=false;return false end
+  if not id then return false,adminTeam.api.status or'Aguarde as operacoes pendentes da equipe.'end
   referee.sharedRequest={id=id,city=candidate.city};return true
  end
  referee.sharedResult=function(ok)
@@ -585,7 +589,7 @@ adminTeam.api=VoiceMessage.attachTeam(adminOnline,{
  target=function()if observedPlayer and not rptAffiliation.blocked(observedPlayer.nickname)then return{id=observedPlayer.id,nickname=u8(observedPlayer.nickname),reason=u8(observedPlayer.reason or'Preciso de uma segunda opiniao.')}end end,
  observe=function(id,nickname,reason)
   if rptAffiliation.blocked(nickname)then return end
-  adminTeam.epoch=adminTeam.epoch+1;pendingTargets={{id=id,info={nickname=u8:decode(nickname),reason=u8:decode(reason),reporter='--',receivedTick=getGameTimer()},helping=true,claimConfirmed=true}}
+  adminTeam.epoch=adminTeam.epoch+1;pendingTargets={{id=id,info={nickname=u8:decode(nickname),reason=u8:decode(reason),reporter='--',receivedTick=adminOnline.now()},helping=true,claimConfirmed=true}}
  end,
  joinMatch=function(city)
   if not referee or referee:busy()or(referee.state.expulsion1 or'')~=''then return end
@@ -1457,7 +1461,7 @@ function var_0_2.onServerMessage(color, text)
 	if targetId == nil then return end
 	if rptAffiliation.blocked(info.nickname)then return false end
 
-	info.receivedTick=getGameTimer()
+	info.receivedTick=adminOnline.now()
 	info.rptColor=rptFilter.color(color)
 	hudUI.record(info.nickname,'RPT',info.reason..' / por '..info.reporter,info.rptColor)
 	-- A new eligible report may reread the current confirmed target for everyone.

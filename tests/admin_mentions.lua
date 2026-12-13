@@ -66,6 +66,7 @@ env.var_0_2={};env.hudUI={settings={Mode='admin'},record=function()records=recor
 env.queueReport=function()queued=queued+1 end;env.pendingTargets={}
 env.privateRuntime={onReport=function()auto=auto+1 end};env.modules.AdminMentions=false
 env.getGameTimer=function()return 10000 end
+env.adminOnline={now=function()return 70000000 end}
 local handler=assert(source:match('(function var_0_2.onServerMessage.-)\nfunction var_0_2.onSendCommand'))
 chunk=assert(loadstring(handler));setfenv(chunk,env);chunk()
 local report='[ReportSystem]: Denuncia de [TOCV]Ricardo (ID: 1) contra %s (ID: 2) | luta'
