@@ -261,18 +261,22 @@ function M.onlineId()
  if ffi.load('bcrypt').BCryptGenRandom(nil,bytes,16,2)~=0 then return nil end
  return(ffi.string(bytes,16):gsub('.',function(c)return string.format('%02x',c:byte())end))
 end
+local function panelPercent(v,fallback)
+ v=tonumber(v);if not v or v~=v or math.abs(v)==math.huge then return fallback end;return math.max(0,math.min(100,v))
+end
 function M.newPresence(options)
  options=options or{}
  return setmetatable({ui=options.ui,encode=options.encode or tostring,decode=options.decode or tostring,
   now=options.now or clock.tick,wall=options.wall or os.time,id=options.id or M.onlineId,
   start=options.start or CurlJob.start,poll=options.poll or CurlJob.poll,
   readConfig=options.readConfig or R2.onlineConfig or function()return{}end,version=options.version or'0.0.0',
-  window=options.ui and options.ui.ImBool(false)or{v=false},admins={},pending={},bindings={},publishQueue={},receipts={},
+  window=options.ui and options.ui.ImBool(false)or{v=false},cursor=false,page=1,panelX=panelPercent((options.panelSettings or{}).X,28),panelY=panelPercent((options.panelSettings or{}).Y,20),savePanel=options.savePanel,admins={},pending={},bindings={},publishQueue={},receipts={},
   status='Aguardando conexao.',nextAt=0,retryAt=0,failures=0},Presence)
 end
 function Presence:reset()
  if self.team then self.team:reset()end
  if self.job then self.job.discard=true end
+ self:finishDrag();self.audioDetails=false;self.page=1;self.localNick=nil
  self.room=nil;self.session=nil;self.admins={};self.pending={};self.bindings={};self.receipts={};self.publishQueue={};self.delivery=nil;self.lastSent=nil
  self.lastSuccess=nil;self.nextAt=0;self.retryAt=0;self.failures=0;self.lastStart=nil;self.status='Sem conexao com o servidor.'
 end
@@ -309,7 +313,9 @@ function Presence:receipt(item,status,errorCode)
  self.nextAt=0
 end
 function Presence:pendingCount()local n=0;for _ in pairs(self.pending)do n=n+1 end;return n end
-function Presence:open()self.window.v=not self.window.v;self.nextAt=0 end
+function Presence:open()
+ self:finishDrag();self.window.v=not self.window.v;self.cursor=false;self.page=1;self.audioDetails=false;self.nextAt=0
+end
 function Presence:activeRows()
  if not self.lastSuccess or clock.elapsed(self.now(),self.lastSuccess)>=120000 then return{}end
  local rows={}
@@ -369,6 +375,7 @@ function Presence:update(actor,enabled)
   if not enabled then self.status='Presenca desativada em /agt config.'end
   return
  end
+ self.localNick=actor.nick
  if self.room and R2.clientConnection and self.token~=R2.clientConnection.Token then
   if self:configure()then self.retryAt=0 end
  end
@@ -402,48 +409,168 @@ function Presence:update(actor,enabled)
  self.lastStart=now
  if self.job then self.job.teamGeneration=self.team and self.team.generation;self.job.wantAdmins=body.wantAdmins;self.status='Sincronizando admins...'else self:fail()end
 end
-function Presence:draw()
- if not self.window.v or not self.ui then return end
- local ui=self.ui;local sw,sh=getScreenResolution();local width=math.min(540,sw-24)
- ui.SetNextWindowPos(ui.ImVec2(sw/2,sh/2),ui.Cond.FirstUseEver,ui.ImVec2(.5,.5))
- ui.SetNextWindowSize(ui.ImVec2(width,math.min(400,sh-32)),ui.Cond.FirstUseEver)
- local visible=ui.Begin('ADMINS ONLINE | AdminGT',self.window,ui.WindowFlags.NoCollapse)
- if visible then
-  if self.team and self.team:tabs()then self.team:draw();ui.End();return end
-  local rows=self:activeRows()
-  ui.TextColored(ui.ImVec4(.35,.85,.95,1),tostring(#rows)..' admins com o mod ativo')
-  ui.PushTextWrapPos(0);ui.TextDisabled(self.encode(self.status));ui.PopTextWrapPos()
-  if ui.Button('Atualizar')then self.nextAt=0;self.retryAt=0 end
-  ui.SameLine();ui.TextDisabled('Ativo: contato nos ultimos 2 minutos')
-  ui.Separator();ui.BeginChild('##AdminGTOnlineRows',ui.ImVec2(0,math.max(80,math.min(190,sh*.30))),true)
-  ui.Columns(4,'##admins-columns',false)
-  local inner=math.max(180,(type(ui.GetWindowWidth)=='function'and ui.GetWindowWidth()or width)-30)
-  ui.SetColumnWidth(0,inner*.48);ui.SetColumnWidth(1,inner*.20);ui.SetColumnWidth(2,inner*.17)
-  for _,label in ipairs{'ADMIN','VERSAO','MODO','VOZ'}do ui.TextDisabled(label);ui.NextColumn()end
-  ui.Separator()
-  for _,row in ipairs(rows)do
-   ui.TextUnformatted(self.encode(row.nick));ui.NextColumn()
-   ui.TextColored(row.version==self.version and ui.ImVec4(.45,.9,.65,1)or ui.ImVec4(1,.75,.35,1),row.version);ui.NextColumn()
-   ui.TextUnformatted(row.mode:upper());ui.NextColumn();ui.TextUnformatted(row.voice and'ON'or'OFF');ui.NextColumn()
-  end
-  ui.Columns(1)
-  if#rows==0 then ui.TextDisabled('Nenhum admin confirmado pela API.')end
-  ui.EndChild();ui.TextDisabled('Versao diferente da sua aparece em amarelo.')
-  if self.lastSent then
-   ui.Separator()
-   local labels={pending='Aguardando',received='Recebido',downloaded='Baixado',playing='Reproducao iniciada',failed='Falhou'}
-   if self.delivery and type(self.delivery.recipients)=='table'then
-    local n=0;for _,r in ipairs(self.delivery.recipients)do if r.status=='playing'then n=n+1 end end
-    if ui.CollapsingHeader('Ultimo audio: '..n..'/'..#self.delivery.recipients..' iniciaram reproducao')then
-     for i,r in ipairs(self.delivery.recipients)do if i>200 then break end
-      if type(r.nick)=='string'and#r.nick<=24 then ui.TextUnformatted(self.encode(r.nick)..' - '..(labels[r.status]or'Sem confirmacao'))end
-     end
-    end
-   else ui.TextDisabled('Ultimo audio: aguardando confirmacao da API.')end
-  end
- end
- ui.End()
+-- Local textdraw-style team panel; no server TextDraws or extra libraries.
+local panelColors={bg=0xF0221C17,header=0xFF2B231C,line=0x50594D41,text=0xFFF2EEE8,muted=0xFFAB9D8D,cyan=0xFFDCD72B,green=0xFF91D043,amber=0xFF55BEF5,hover=0x453F3528}
+local function panelHit(r,p)return r and p and p.x>=r.x and p.x<=r.x+r.w and p.y>=r.y and p.y<=r.y+r.h end
+function Presence:setCursor(value)
+ value=value==true and self.window.v
+ if not value then self:finishDrag()end;self.cursor=value
 end
+function Presence:typing()
+ return self.cursor and self.ui and type(self.ui.GetIO)=='function'and self.ui.GetIO().WantTextInput==true or false
+end
+function Presence:finishDrag()
+ if not self.drag then return end
+ local before=self.drag;self.drag=nil
+ if self.panelX==before.beforeX and self.panelY==before.beforeY then return end
+ if self.savePanel then
+  local ok,saved=pcall(self.savePanel,{X=self.panelX,Y=self.panelY})
+  if not ok or saved==false then self.panelX,self.panelY=before.beforeX,before.beforeY;self.panelNotice='Falha ao salvar a posicao; posicao anterior preservada.'else self.panelNotice=nil end
+ end
+end
+function Presence:layout(sw,sh)
+ local s=math.max(.82,math.min(1,sw/1280,sh/720));local w=math.min(500*s,sw-16)
+ local tab=self.team and self.team.tab or'Admins';local h=math.min((tab=='Admins'and(self.lastSent and 440 or 410)or 480)*s,sh-16)
+ local x=8+math.max(0,sw-w-16)*panelPercent(self.panelX,28)/100
+ local y=8+math.max(0,sh-h-16)*panelPercent(self.panelY,20)/100
+ return{x=x,y=y,w=w,h=h,s=s,sw=sw,sh=sh,header=40*s,tabs=34*s,footer=80*s}
+end
+function Presence:activity(row)
+ if not self.team then return end
+ local allowed=self.team.options.allowed
+ local now=(self.serverTime or 0)+(self.lastSuccess and clock.elapsed(self.now(),self.lastSuccess)or 0)
+ for _,c in ipairs(self.team.data.claims)do
+  if c.status=='claimed'and(c.leaseUntil or 0)>now and type(c.owner)=='string'and c.owner:lower()==row.nick:lower()and(not allowed or allowed(c.nickname))then return'RPT #'..tostring(c.targetId)end
+ end
+ for _,h in ipairs(self.team.data.help)do
+  if h.status=='accepted'and h.helper==row.nick and(not allowed or allowed(h.nickname))then return'Segunda opiniao'end
+ end
+end
+function Presence:draw()
+ self.consumedMouse=false
+ if not self.window.v or not self.ui then return end
+ local ui=self.ui;local sw,sh=getScreenResolution();local l=self:layout(sw,sh);local mouse=ui.GetMousePos()
+ if self.drag then
+  if self.cursor and ui.IsMouseDown(0)then
+   self.panelX=panelPercent((mouse.x-self.drag.dx-8)*100/math.max(1,sw-l.w-16),28)
+   self.panelY=panelPercent((mouse.y-self.drag.dy-8)*100/math.max(1,sh-l.h-16),20);l=self:layout(sw,sh)
+  else self:finishDrag();l=self:layout(sw,sh)end
+ end
+ self.bounds=l
+ local colors=0;local vars=0
+ local function style(name,r,g,b,a)if ui.Col[name]~=nil then ui.PushStyleColor(ui.Col[name],ui.ImVec4(r,g,b,a or 1));colors=colors+1 end end
+ local function variable(name,value)if ui.StyleVar[name]~=nil then ui.PushStyleVar(ui.StyleVar[name],value);vars=vars+1 end end
+ style('WindowBg',0,0,0,0);style('ChildWindowBg',.09,.11,.13,.98);style('Text',.91,.94,.96);style('TextDisabled',.55,.62,.68)
+ style('Border',.22,.28,.33,.5);style('FrameBg',.14,.18,.22);style('FrameBgHovered',.18,.25,.29);style('FrameBgActive',.18,.29,.32)
+ style('Button',.16,.21,.25);style('ButtonHovered',.18,.33,.36);style('ButtonActive',.16,.42,.44)
+ style('Header',.13,.24,.27);style('HeaderHovered',.17,.34,.37);style('HeaderActive',.17,.42,.44);style('CheckMark',.17,.84,.86)
+ variable('WindowPadding',ui.ImVec2(0,0));variable('WindowRounding',6*l.s);variable('FrameRounding',3*l.s)
+ variable('FramePadding',ui.ImVec2(6*l.s,4*l.s));variable('ItemSpacing',ui.ImVec2(7*l.s,7*l.s))
+ ui.SetNextWindowPos(ui.ImVec2(l.x,l.y),ui.Cond.Always);ui.SetNextWindowSize(ui.ImVec2(l.w,l.h),ui.Cond.Always)
+ local f=ui.WindowFlags;local flags=f.NoTitleBar+f.NoResize+f.NoMove+f.NoCollapse+f.NoSavedSettings+f.NoScrollbar+f.NoScrollWithMouse+f.NoFocusOnAppearing
+ if not self.cursor then flags=flags+f.NoInputs end
+ local show=ui.Begin('##AdminGTEquipePainel',nil,flags)
+ if show then
+  local baseFont=math.max(1,ui.GetFontSize());ui.SetWindowFontScale(13*l.s/baseFont)
+  local draw=ui.GetWindowDrawList();local pad=16*l.s;local x,y,w=l.x,l.y,l.w;local line=13*l.s
+  self.hits={}
+  local function box(bx,by,bw,bh,color,r)draw:AddRectFilled(ui.ImVec2(bx,by),ui.ImVec2(bx+bw,by+bh),color,r or 0)end
+  local function text(value,tx,ty,color,maxWidth)
+   value=tostring(value or'')
+   if maxWidth and ui.CalcTextSize(value).x>maxWidth then
+    while#value>0 and ui.CalcTextSize(value..'...').x>maxWidth do local n=#value;while n>1 and value:byte(n)>=128 and value:byte(n)<192 do n=n-1 end;value=value:sub(1,n-1)end
+    value=value..'...'
+   end
+   draw:AddText(ui.ImVec2(tx,ty),color or panelColors.text,value)
+  end
+  local hoveredWindow=ui.IsWindowHovered()
+  local clicked=self.cursor and hoveredWindow and ui.IsMouseClicked(0)
+  self.consumedMouse=clicked and panelHit(l,mouse)or false
+  local function button(id,label,bx,by,bw,bh,active,enabled)
+   local rect={x=bx,y=by,w=bw,h=bh};self.hits[id]=rect
+   local hovered=self.cursor and hoveredWindow and panelHit(rect,mouse);local color=active and panelColors.cyan or panelColors.muted
+   if id=='refresh'or id=='help'then box(bx,by,bw,bh,panelColors.header,3*l.s)end
+   if hovered and enabled~=false then box(bx,by,bw,bh,panelColors.hover,3*l.s)end
+   if label then local size=ui.CalcTextSize(label);text(label,bx+math.max(4*l.s,(bw-size.x)/2),by+(bh-line)/2,enabled==false and 0x607F7F7F or color,bw-8*l.s)end
+   return clicked and hovered and enabled~=false
+  end
+  box(x,y,w,l.h,panelColors.bg,6*l.s);box(x,y,w,l.header,panelColors.header,6*l.s)
+  text('AdminGT',x+pad,y+13*l.s,panelColors.text);text('| EQUIPE',x+94*l.s,y+14*l.s,panelColors.muted)
+  box(x+163*l.s,y+11*l.s,53*l.s,20*l.s,0xFF41352B,3*l.s);text(self.version,x+170*l.s,y+15*l.s,panelColors.text,40*l.s)
+  local fresh=self.lastSuccess and clock.elapsed(self.now(),self.lastSuccess)<20000
+  local status=fresh and'Conectado'or self.job and'Sincronizando'or'Sem conexao'
+  draw:AddCircleFilled(ui.ImVec2(x+w-137*l.s,y+21*l.s),3*l.s,fresh and panelColors.green or panelColors.amber)
+  text(status,x+w-127*l.s,y+14*l.s,fresh and panelColors.text or panelColors.muted,95*l.s)
+  if button('close',nil,x+w-31*l.s,y+8*l.s,24*l.s,25*l.s)then self:open()end
+  draw:AddLine(ui.ImVec2(x+w-24*l.s,y+15*l.s),ui.ImVec2(x+w-14*l.s,y+25*l.s),panelColors.muted,1.4*l.s)
+  draw:AddLine(ui.ImVec2(x+w-14*l.s,y+15*l.s),ui.ImVec2(x+w-24*l.s,y+25*l.s),panelColors.muted,1.4*l.s)
+  local header={x=x,y=y,w=w-34*l.s,h=l.header};self.hits.header=header
+  if clicked and self.window.v and panelHit(header,mouse)then self.drag={dx=mouse.x-x,dy=mouse.y-y,beforeX=self.panelX,beforeY=self.panelY}end
+  local tab=self.team and self.team.tab or'Admins';local tabs=self.team and{'Admins','RPTs','Ajuda','Recados','Perfis','CBF'}or{'Admins'}
+  local tw=(w-pad*2)/#tabs;local ty=y+l.header
+  for i,name in ipairs(tabs)do
+   local tx=x+pad+(i-1)*tw;local label=name
+   if name=='Recados'then local n=0;for _,notice in ipairs(self.team.data.notices)do if not notice.read then n=n+1 end end;if n>0 then label=label..' '..n end end
+   if button('tab'..name,label,tx,ty,tw,l.tabs,name==tab)then self.team.tab=name;self.audioDetails=false;self.page=1;self.nextAt=0 end
+   if name==tab then box(tx,ty+l.tabs-2*l.s,tw,2*l.s,panelColors.cyan)end
+  end
+  box(x+pad,ty+l.tabs,w-pad*2,1,panelColors.line)
+  local footerY=y+l.h-l.footer
+  if tab=='Admins'then
+   local rows=self:activeRows();local audio=self.audioDetails and self.delivery and type(self.delivery.recipients)=='table'
+   local records=audio and self.delivery.recipients or rows;local pages=math.max(1,math.ceil(#records/6));self.page=math.max(1,math.min(pages,self.page or 1))
+   local by=ty+l.tabs+12*l.s
+   text(audio and'ENTREGA DO ULTIMO AUDIO'or(#rows..' online  |  contato nos ultimos 2 min'),x+pad,by,panelColors.muted,w-pad*2-90*l.s)
+   if button('prev','<',x+w-88*l.s,by-4*l.s,22*l.s,23*l.s,false,self.page>1)then self.page=self.page-1 end
+   text(self.page..'/'..pages,x+w-63*l.s,by,panelColors.muted)
+   if button('next','>',x+w-34*l.s,by-4*l.s,22*l.s,23*l.s,false,self.page<pages)then self.page=self.page+1 end
+   by=by+29*l.s;local modeX=x+w*.49;local versionX=x+w*.68;local voiceX=x+w*.87
+   text('ADMIN',x+pad,by,panelColors.muted)
+   if audio then text('ENTREGA',modeX,by,panelColors.muted)
+   else text('MODO',modeX,by,panelColors.muted);text('VERSAO',versionX,by,panelColors.muted);text('VOZ',voiceX,by,panelColors.muted)end
+   by=by+22*l.s;box(x+pad,by-5*l.s,w-pad*2,1,panelColors.line)
+   local labels={pending='Aguardando',received='Recebido',downloaded='Baixado',playing='Reproducao iniciada',failed='Falhou'}
+   for i=(self.page-1)*6+1,math.min(#records,self.page*6)do
+    local row=records[i];local activity=not audio and self:activity(row);local top=by
+    local age=self.lastSuccess and((self.serverTime or 0)-(row.lastSeen or self.serverTime or 0)+clock.elapsed(self.now(),self.lastSuccess))or 0
+    draw:AddCircleFilled(ui.ImVec2(x+pad+3*l.s,top+8*l.s),3*l.s,not audio and age>60000 and panelColors.amber or panelColors.green)
+    text(row.nick,x+pad+14*l.s,top,not audio and row.nick==self.localNick and panelColors.cyan or panelColors.text,modeX-x-pad-22*l.s)
+    if activity then text(activity,x+pad+14*l.s,top+14*l.s,panelColors.muted,modeX-x-pad-22*l.s)end
+    if audio then text(labels[row.status]or'Sem confirmacao',modeX,top,row.status=='failed'and panelColors.amber or panelColors.muted,w*.47-pad)
+    else
+     text(row.mode:upper(),modeX,top,panelColors.text,w*.17);text(row.version,versionX,top,row.version==self.version and panelColors.text or panelColors.amber,w*.17)
+     local vx,vy=voiceX+4*l.s,top+3*l.s;local color=row.voice and panelColors.cyan or panelColors.muted
+     box(vx,vy+3*l.s,3*l.s,6*l.s,color);draw:AddLine(ui.ImVec2(vx+3*l.s,vy+3*l.s),ui.ImVec2(vx+8*l.s,vy),color,1.3*l.s)
+     draw:AddLine(ui.ImVec2(vx+8*l.s,vy),ui.ImVec2(vx+8*l.s,vy+12*l.s),color,1.3*l.s);draw:AddLine(ui.ImVec2(vx+8*l.s,vy+12*l.s),ui.ImVec2(vx+3*l.s,vy+9*l.s),color,1.3*l.s)
+     if row.voice then draw:AddLine(ui.ImVec2(vx+12*l.s,vy+2*l.s),ui.ImVec2(vx+15*l.s,vy+6*l.s),color,1.3*l.s);draw:AddLine(ui.ImVec2(vx+15*l.s,vy+6*l.s),ui.ImVec2(vx+12*l.s,vy+10*l.s),color,1.3*l.s)
+     else draw:AddLine(ui.ImVec2(vx-1*l.s,vy),ui.ImVec2(vx+16*l.s,vy+12*l.s),color,1.3*l.s)end
+    end
+    by=by+31*l.s;box(x+pad,by-4*l.s,w-pad*2,1,panelColors.line)
+   end
+   if#records==0 then text(audio and'Nenhum outro destinatario registrado.'or'Nenhum admin confirmado pela API.',x+pad,by+12*l.s,panelColors.muted,w-pad*2)end
+   if self.lastSent then
+    local n=0;local all=self.delivery and self.delivery.recipients or{};for _,r in ipairs(all)do if r.status=='playing'then n=n+1 end end
+    local label=audio and'Voltar aos admins'or self.delivery and('Ultimo audio: '..n..'/'..#all..' em reproducao')or'Ultimo audio: aguardando API'
+    if button('audio',label,x+pad,footerY-24*l.s,w-pad*2,23*l.s,false,self.delivery~=nil)then self.audioDetails=not self.audioDetails;self.page=1 end
+   end
+  else
+   self.team:buffers();ui.SetCursorPos(ui.ImVec2(10*l.s,l.header+l.tabs+10*l.s))
+   variable('WindowPadding',ui.ImVec2(8*l.s,7*l.s))
+   ui.BeginChild('##AdminGTEquipeConteudo',ui.ImVec2(w-20*l.s,l.h-l.header-l.tabs-l.footer-18*l.s),false,self.cursor and 0 or f.NoInputs)
+   ui.SetWindowFontScale(13*l.s/baseFont);self.team:draw();ui.EndChild()
+   ui.PopStyleVar();vars=vars-1
+  end
+  box(x+pad,footerY,w-pad*2,1,panelColors.line)
+  if button('refresh','Atualizar',x+pad,footerY+8*l.s,89*l.s,25*l.s)then self.nextAt=0;self.retryAt=0;self.panelNotice=nil end
+  if self.team and button('help','Pedir ajuda',x+pad+98*l.s,footerY+8*l.s,100*l.s,25*l.s)then self.team.tab='Ajuda';self.nextAt=0 end
+  text('X  cursor  |  Arraste o titulo',x+pad,footerY+43*l.s,panelColors.muted,w-pad*2)
+  local message=self.panelNotice or(tab=='Admins'and self.status or'')
+  if message~=''then text(self.encode(message),x+pad,footerY+57*l.s,panelColors.muted,w-pad*2)end
+  ui.SetWindowFontScale(1)
+ end
+ ui.End();ui.PopStyleVar(vars);ui.PopStyleColor(colors)
+end
+
 local Team={};Team.__index=Team
 function M.attachTeam(parent,options)
  local t=setmetatable({parent=parent,options=options or{},actions={},data={notices={},claims={},help={},profiles={},matches={}},ready=false,tab='Admins',generation=0,seen={},toasts={},status='Aguardando API da equipe.'},Team)
@@ -536,18 +663,10 @@ end
 function Team:acquire(id,info,callback)
  return self:queue('claim_acquire',{nickname=info.nickname,targetId=id,reason=self.parent.encode((info.reason or'Atendimento'):sub(1,120)),reportedAt=self:reportTime(info)},callback)
 end
-function Team:open(tab)self.tab=tab or'Admins';self.parent.window.v=true;self.parent.nextAt=0 end
+function Team:open(tab)self.parent.audioDetails=false;self.parent.page=1;self.tab=tab or'Admins';self.parent.window.v=true;self.parent.nextAt=0 end
 function Team:buffers()
  if self.title then return end;local ui=self.parent.ui
  self.title=ui.ImBuffer(256);self.body=ui.ImBuffer(2048);self.helpReason=ui.ImBuffer(768);self.profileName=ui.ImBuffer(128);self.profileName.v='Meu PC';self.linkCode=ui.ImBuffer(129)
-end
-function Team:tabs()
- self:buffers();local ui=self.parent.ui
- for i,name in ipairs{'Admins','RPTs','Ajuda','Recados','Perfis','CBF'}do
-  if i>1 then ui.SameLine()end
-  if ui.Button((self.tab==name and'['..name..']'or name)..'##teamtab'..i)then self.tab=name;self.parent.nextAt=0 end
- end
- ui.Separator();return self.tab~='Admins'
 end
 function Team:draw()
  if self.options.allowed then for _,kind in ipairs{'claims','help'}do local visible={};for _,row in ipairs(self.data[kind])do if self.options.allowed(row.nickname)then visible[#visible+1]=row end end;self.data[kind]=visible end end
@@ -559,7 +678,7 @@ function Team:draw()
    ui.InputText('Titulo',self.title);ui.InputTextMultiline('Mensagem',self.body,ui.ImVec2(-1,65))
    if ui.Button('Publicar recado')then self:queue('notice_post',{title=self.title.v,body=self.body.v},function(r)if r.ok then self.title.v='';self.body.v=''end end)end
   end
-  ui.BeginChild('##teamNotices',ui.ImVec2(0,0),true);ui.PushTextWrapPos(0)
+  ui.BeginChild('##teamNotices',ui.ImVec2(0,0),true,self.parent.cursor and 0 or ui.WindowFlags.NoInputs);ui.PushTextWrapPos(0)
   for _,n in ipairs(self.data.notices)do
    ui.TextUnformatted(encode(tostring(n.title)..' | '..tostring(n.author)));ui.TextUnformatted(encode(tostring(n.body)))
    ui.TextDisabled(tostring(n.readCount or 0)..' leituras')
@@ -569,7 +688,7 @@ function Team:draw()
   ui.PopTextWrapPos();ui.EndChild()
  elseif self.tab=='RPTs'then
   ui.TextDisabled('O * assume um RPT livre. O responsavel e confirmado pela API.')
-  ui.BeginChild('##teamClaims',ui.ImVec2(0,0),true);ui.PushTextWrapPos(0)
+  ui.BeginChild('##teamClaims',ui.ImVec2(0,0),true,self.parent.cursor and 0 or ui.WindowFlags.NoInputs);ui.PushTextWrapPos(0)
   for _,c in ipairs(self.data.claims)do
    ui.TextUnformatted(encode(c.nickname..' | '..(c.status=='closed'and'Concluido'or c.owner)))
    if c.mine and c.status=='claimed'then
@@ -585,7 +704,7 @@ function Team:draw()
    ui.TextUnformatted(encode(self.helpTarget.nickname));ui.InputText('Motivo',self.helpReason)
    if ui.Button('Pedir segunda opiniao')then self:queue('help_post',{nickname=self.helpTarget.nickname,targetId=self.helpTarget.id,reason=self.helpReason.v},function(r)if r.ok then self.helpTarget=nil;self.helpReason.v=''end end)end
   end
-  ui.Separator();ui.BeginChild('##teamHelp',ui.ImVec2(0,0),true);ui.PushTextWrapPos(0)
+  ui.Separator();ui.BeginChild('##teamHelp',ui.ImVec2(0,0),true,self.parent.cursor and 0 or ui.WindowFlags.NoInputs);ui.PushTextWrapPos(0)
   for _,h in ipairs(self.data.help)do
    ui.TextUnformatted(encode(h.author..' | '..h.nickname));ui.TextUnformatted(encode(h.reason))
    if h.status=='open'and not h.mine then

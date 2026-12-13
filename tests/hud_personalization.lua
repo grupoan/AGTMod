@@ -129,4 +129,10 @@ penv.main_window_state.v=false;pointer.toggleCursor();pointer.toggleCursor()
 check(not pointer.cursor,'The same key disables the cursor')
 pointer.toggleCursor();penv.voiceFocused=false;pointer.drawCursor()
 check(not pointer.cursor,'Losing focus releases the cursor')
+penv.voiceFocused=true;pointer.toggleCursor()
+penv.adminOnline={window={v=true},bounds=pointer.bounds}
+pcalls.mouse={x=410,y=110};pcalls.clicked=true;pcalls.down=true;pointer.drawCursor()
+check(pointer.cursor and not pointer.cursorDrag,'The team overlay does not close X or click through into the HUD header')
+penv.adminOnline.window.v=false;penv.adminOnline.consumedMouse=true;pointer.drawCursor()
+check(not pointer.cursorDrag,'Closing the team panel cannot click through into the HUD underneath')
 return 'HUD personalization passed '..checks..' checks'

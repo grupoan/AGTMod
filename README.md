@@ -2,6 +2,8 @@
 
 Agenda semanal e atualizações da **versão normal** do mod de administração para GTA Torcidas / MoonLoader.
 
+Na **3.3.0**, `/agt admins` usa um painel compacto no estilo textdraw: grafite e ciano, abas, ícones de voz e paginação. X controla o cursor; arrastar o cabeçalho salva a posição. As seis abas e as confirmações de áudio continuam usando a API existente. [Detalhes do novo painel 3.3.0](docs/update-3.3.0.md).
+
 Na **3.2.3**, a CBF corrige a verificação de conexão que misturava o relógio do GTA com o do Windows e bloqueava ações compartilhadas. As falhas agora mostram o motivo específico. [Detalhes da correção 3.2.3](docs/update-3.2.3.md).
 
 Na **3.2.2**, repetir `/olhar` para o jogador atual preserva a confirmação já recebida, evitando bloquear os atalhos enquanto a conexão demora ou o servidor não repete o RPC. Trocar de jogador continua exigindo confirmação. [Detalhes da correção 3.2.2](docs/update-3.2.2.md).

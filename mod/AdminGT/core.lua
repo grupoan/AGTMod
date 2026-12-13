@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(79)
-script_version("3.2.3")
+script_version_number(80)
+script_version("3.3.0")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -92,6 +92,7 @@ local var_0_5 = var_0_1.load({
 	VoiceSettings = {ActivationRevision = 0},
 	Keybinds = {},
 	TeamIdentity = {Key=""},
+	TeamPanel = {X=28,Y=20},
 	HudSettings = {Scale=100,X=100,Y=20,Discreet=true},
 	AdminMentions = {Sound=true,Keywords="ajuda; urgente; cf",Alias=""},
 	ReportAffiliation = {Clan=""},
@@ -162,9 +163,11 @@ end)
 local voice = VoiceMessage.new(function(message)
 	sampAddChatMessage("{8c8c8c}AdminGT Voz: {FFFFFF}" .. message, -1)
 end)
+var_0_5.TeamPanel=type(var_0_5.TeamPanel)=='table'and var_0_5.TeamPanel or{X=28,Y=20}
 adminOnline=VoiceMessage.newPresence({ui=var_0_3,encode=function(s)return u8(tostring(s))end,decode=function(s)return u8:decode(tostring(s))end,
  version=require('lib.BulletTrack.github_source').version,
- readConfig=require('lib.BulletTrack.r2_prints').onlineConfig})
+ readConfig=require('lib.BulletTrack.r2_prints').onlineConfig,panelSettings=var_0_5.TeamPanel,
+ savePanel=function(values)local old=var_0_5.TeamPanel;var_0_5.TeamPanel=values;local ok,saved=pcall(SaveToINI);if not ok or saved==false then var_0_5.TeamPanel=old;return false end;return true end})
 voice.online=adminOnline
 voice.keyLabel=function()return keybinds:label("media")end
 printShare.cursorLabel=function()return keybinds:label("cursor")end
@@ -584,7 +587,14 @@ function adminTeam.take(report)
  if not id then adminTeam.api.waiting=nil;if report.queueEntry then reportQueue[#reportQueue+1]=report.queueEntry end end;return false
 end
 adminTeam.api=VoiceMessage.attachTeam(adminOnline,{
- identity=adminTeam.identity,capture=adminTeam.capture,apply=adminTeam.apply,allowed=function(nick)return not rptAffiliation.blocked(nick)end,
+ identity=adminTeam.identity,capture=adminTeam.capture,
+ apply=function(snapshot)
+  local cursor=hudUI.cursor;if cursor then hudUI.closeCursor(true)end
+  local ok,err=adminTeam.apply(snapshot)
+  if not ok and cursor and modEnabled then hudUI.cursor=true;hudUI.syncAgendaCursor()end
+  return ok,err
+ end,
+ allowed=function(nick)return not rptAffiliation.blocked(nick)end,
  link=function(key)if adminTeam.api and(#adminTeam.api.actions>0 or adminTeam.api.waiting)then return false end;local old=var_0_5.TeamIdentity.Key;var_0_5.TeamIdentity.Key=key;local ok,saved=pcall(SaveToINI);if not ok or saved==false then var_0_5.TeamIdentity.Key=old;return false end;return true end,
  target=function()if observedPlayer and not rptAffiliation.blocked(observedPlayer.nickname)then return{id=observedPlayer.id,nickname=u8(observedPlayer.nickname),reason=u8(observedPlayer.reason or'Preciso de uma segunda opiniao.')}end end,
  observe=function(id,nickname,reason)
@@ -1615,6 +1625,7 @@ function hudUI.recent(nickname)
 end
 cf.onAlert=function(nickname,kind,summary)hudUI.record(nickname,'CF '..kind,summary)end
 function hudUI.syncAgendaCursor()
+	if adminOnline and type(adminOnline.setCursor)=='function'then adminOnline:setCursor(hudUI.cursor==true)end
 	if agenda and type(agenda.setCursor)=='function'then agenda:setCursor(hudUI.cursor==true)end
 end
 function hudUI.releaseCursorDrag()
@@ -1641,8 +1652,8 @@ function hudUI.hit(rect,mouse)
 end
 function hudUI.drawCursor()
 	if not hudUI.cursor then return end
-	if not modEnabled or not(modules.Hud or(agenda and agenda.enabled and agenda.window.v))or not voiceFocused then hudUI.closeCursor(false);return end
-	if main_window_state.v or (adminOnline and adminOnline.window.v)or hudUI.editor.v or cf.window.v or forum:isOpen() or (referee and referee.logWindow.v)
+	if not modEnabled or not(modules.Hud or(agenda and agenda.enabled and agenda.window.v)or(adminOnline and adminOnline.window.v))or not voiceFocused then hudUI.closeCursor(false);return end
+	if main_window_state.v or hudUI.editor.v or cf.window.v or forum:isOpen() or (referee and referee.logWindow.v)
 		or printShare.viewer.v or printShare.cursor or eventPrint.hideHud or printShare.capturing then
 		hudUI.closeCursor(true);return
 	end
@@ -1650,6 +1661,7 @@ function hudUI.drawCursor()
 	-- The native card has no ImGui window; explicitly capture its mouse input.
 	if type(ui.CaptureMouseFromApp)=='function' then ui.CaptureMouseFromApp(true)end
 	local mouse=ui.GetMousePos()
+	if adminOnline and(adminOnline.consumedMouse or(adminOnline.window.v and hudUI.hit(adminOnline.bounds,mouse)))and not hudUI.cursorDrag then return end
 	local hits=hudUI.hits or{}
 	local bounds=hudUI.bounds
 	if agenda and agenda.cursor and hudUI.hit(agenda.bounds,mouse)and not hudUI.cursorDrag then return end
@@ -2216,7 +2228,7 @@ local function processAdminKeys()
 	local numpadEnter=pressed[0x100D]
 	ipLookup.numpadEnter=false
 
-	if not voiceFocused or main_window_state.v or adminOnline.window.v or cf.window.v or forum:isOpen() or (agenda:isOpen() and not hudUI.cursor) or (referee and(referee:busy()or referee.logWindow.v)) or interfaceInputActive(sampIsChatInputActive)
+	if not voiceFocused or main_window_state.v or cf.window.v or forum:isOpen() or (agenda:isOpen() and not hudUI.cursor) or (referee and(referee:busy()or referee.logWindow.v)) or interfaceInputActive(sampIsChatInputActive)
 		or interfaceInputActive(sampIsDialogActive)
 		or interfaceInputActive(isSampfuncsConsoleActive)
 		or interfaceInputActive(isPauseMenuActive) then
@@ -2224,6 +2236,11 @@ local function processAdminKeys()
 		hotkeysNeedRelease = true
 		queueClearHold = nil
 		return
+	end
+	-- Team textdraw uses X, while keeping every administrative shortcut blocked.
+	if adminOnline.window.v then
+		if pressed[0x58] and not adminOnline:typing()then hudUI.toggleCursor()end
+		hotkeysNeedRelease=true;queueClearHold=nil;return
 	end
 	-- The cursor toggle remains reachable while other administrative keys are blocked.
 	if hudUI.cursor or hudUI.editor.v then
@@ -2239,7 +2256,7 @@ local function processAdminKeys()
 		return
 	end
 
-	if pressed[0x58] and modEnabled and(modules.Hud or(agenda.enabled and agenda.window.v))and not printShare.viewer.v and not printShare.cursor then
+	if pressed[0x58] and modEnabled and(modules.Hud or(agenda.enabled and agenda.window.v)or adminOnline.window.v)and not printShare.viewer.v and not printShare.cursor then
 		if hudUI.editor.v then hudUI.cancelEdit()else hudUI.toggleCursor()end
 		queueClearHold=nil;F11:reset();return
 	end
@@ -2996,7 +3013,7 @@ function main()
 		local showPrint = connected and modEnabled and modules.PrintShare and not printShare.capturing and not eventPrint.hideHud
 			and (printShare.viewer.v or #printShare.notice > 0)
 		var_0_3.Process = (adminTeam and adminTeam.api:hasToast())or adminOnline.window.v or adminMentions.visible(getGameTimer()) or referee.logWindow.v or hudUI.cursor or hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or showPrint or (agenda.enabled and agenda.window.v and not eventPrint.hideHud and not printShare.capturing)
-		var_0_3.ShowCursor = adminOnline.window.v or referee.logWindow.v or hudUI.cursor or hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or (showPrint and (printShare.cursor or printShare.viewer.v)) or false
+		var_0_3.ShowCursor = (adminOnline.window.v and adminOnline.cursor)or referee.logWindow.v or hudUI.cursor or hudUI.editor.v or main_window_state.v or cf.window.v or forum:isOpen() or agenda:isOpen() or (showPrint and (printShare.cursor or printShare.viewer.v)) or false
 		var_0_3.DisableInput = not var_0_3.ShowCursor
 		_, ID = sampGetPlayerIdByCharHandle(PLAYER_PED)
 		cf.localId = ID
@@ -3025,7 +3042,7 @@ function var_0_3.OnDrawFrame()
 	hudUI.drawCursor()
 	hudUI.drawEditor()
 	if printShare.connected and modEnabled and modules.PrintShare and not eventPrint.hideHud then
-		printShare:draw(var_2_0, var_2_1, printShare.cursor or main_window_state.v or cf.window.v or forum:isOpen() or adminOnline.window.v or agenda:isOpen())
+		printShare:draw(var_2_0, var_2_1, printShare.cursor or main_window_state.v or cf.window.v or forum:isOpen() or (adminOnline.window.v and adminOnline.cursor)or agenda:isOpen())
 	end
 
 	if main_window_state.v then
@@ -3051,7 +3068,7 @@ function var_0_3.OnDrawFrame()
 			or "Menu reduzido | /agt modotiro abre tiros e armas.")
 		hudUI.drawSettings()
 		adminMentions.drawSettings()
-		if var_0_3.Button('Admins online (/agt admins)')then adminOnline:open()end
+		if var_0_3.Button('Admins online (/agt admins)')then main_window_state.v=false;adminTeam.api:open('Admins');hudUI.syncAgendaCursor()end
 		keybinds:draw(var_0_3,SaveToINI)
 		var_0_3.TextUnformatted("Filtro de RPT: "..rptFilter.mode:upper().." | /agt rpt todos | /agt rpt cf")
 		if var_0_3.CollapsingHeader("Agenda CF e atualizacoes") then
@@ -3332,9 +3349,9 @@ function Register_CMD()
 			main_window_state.v = wasShooting or not main_window_state.v
 			return
 		end
-		if args:lower()=='admins'then adminTeam.api.tab='Admins';adminOnline:open();return end
+		if args:lower()=='admins'then adminTeam.api.tab='Admins';adminOnline:open();hudUI.syncAgendaCursor();return end
 		local teamTabs={equipe='RPTs',recados='Recados',ajuda='Ajuda',perfis='Perfis'}
-		if teamTabs[args:lower()]then adminTeam.api:open(teamTabs[args:lower()]);return end
+		if teamTabs[args:lower()]then adminTeam.api:open(teamTabs[args:lower()]);hudUI.syncAgendaCursor();return end
 		if args:lower()=='painel' then
 			if modEnabled and modules.Hud then hudUI.startEdit()else eventMessage('Ative o mod e o painel em /agt config.')end
 			return

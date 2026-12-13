@@ -223,7 +223,7 @@ function Agenda:draw()
   local pos=ui.GetWindowPos();self.bounds={x=pos.x,y=pos.y,w=w,h=h}
   local down=ui.IsMouseDown(0)
   local mouse=ui.GetMousePos()
-  if self.cursor and down and not self.mouseDown and mouse.x>=pos.x and mouse.x<=pos.x+w and mouse.y>=pos.y and mouse.y<=pos.y+28 then self.dragging=true end
+  if self.cursor and(not ui.IsWindowHovered or ui.IsWindowHovered())and down and not self.mouseDown and mouse.x>=pos.x and mouse.x<=pos.x+w and mouse.y>=pos.y and mouse.y<=pos.y+28 then self.dragging=true end
   if self.dragging and not down then
    self.dragging=false
    local bx=math.max(8,math.min(width-w-8,pos.x));local by=math.max(8,math.min(height-h-8,pos.y))

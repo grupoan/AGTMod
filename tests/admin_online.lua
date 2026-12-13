@@ -81,24 +81,17 @@ voice.download={job={done=true,exitCode=0,out='nonexistent-test-audio.wav'},item
 voice:update(false,true,false,'unused');check(events[#events].status=='failed'and events[#events].code=='device','Device failure never becomes playback confirmation')
 voice.online={receipt=function()error('API is down')end};check(pcall(voice.enqueue,voice,digest,sender,os.time()),'Presence failure cannot interrupt existing audio playback')
 -- Render the actual menu with game/window APIs simulated, including a small monitor.
-local calls={texts={},columns={}}
-local ui={ImBool=function(v)return{v=v}end,ImVec2=function(x,y)return{x=x,y=y}end,ImVec4=function(...)return{...}end,
- Cond={FirstUseEver=1},WindowFlags={NoCollapse=1},SetNextWindowPos=function()end,
- SetNextWindowSize=function(v)calls.width=v.x;calls.height=v.y end,
- Begin=function()return true end,End=function()calls.closed=true end,BeginChild=function()return true end,EndChild=function()end,
- PushTextWrapPos=function()end,PopTextWrapPos=function()end,SameLine=function()end,Separator=function()end,
- GetWindowWidth=function()return calls.width end,SetColumnWidth=function()end,NextColumn=function()end,
- Columns=function(n)calls.columns[#calls.columns+1]=n end,Button=function()return false end,CollapsingHeader=function()return true end}
-ui.TextUnformatted=function(s)calls.texts[#calls.texts+1]=s end;ui.TextDisabled=ui.TextUnformatted
-ui.TextColored=function(_,s)calls.texts[#calls.texts+1]=s end
+local ui,calls=dofile('tests/fixtures/team_panel_ui.lua')(640,480)
 function getScreenResolution()return 640,480 end
 local panel=M.newPresence({ui=ui,version='3.1.4',now=function()return ticks end});panel.window.v=true
 panel.lastSuccess=ticks;panel.serverTime=seconds*1000;panel.admins=rows
 for _,r in ipairs(rows)do r.lastSeen=panel.serverTime end
 panel.lastSent='test';panel.delivery={recipients={{nick='[TOCV]Ricardo',status='playing'}}};panel:draw()
 check(calls.width<=616 and calls.height<=448 and calls.closed,'Clean online window stays within a 640x480 screen')
-check(calls.columns[1]==4 and calls.columns[#calls.columns]==1,'Roster renders admin, version, mode and voice columns then restores layout')
 local all=table.concat(calls.texts,' ')
-check(all:find('3.1.3',1,true)and all:find('CBF',1,true)and all:find('OFF',1,true),'Roster includes different versions, CBF mode and disabled voice')
+check(all:find('ADMIN',1,true)and all:find('MODO',1,true)and all:find('VERSAO',1,true)and all:find('VOZ',1,true),'Custom roster retains all four data columns')
+local mutedIcon=false;for _,c in ipairs(calls.commands)do if c.kind=='line'and c.color==0xFFAB9D8D then mutedIcon=true end end
+check(all:find('3.1.3',1,true)and all:find('CBF',1,true)and mutedIcon,'Roster includes different versions, CBF mode and disabled voice icon')
+panel.audioDetails=true;panel:draw();all=table.concat(calls.texts,' ')
 check(all:find('Reproducao iniciada',1,true)and not all:find(cfg.Token,1,true),'Delivery panel shows actual playback state without exposing credentials')
 return 'admin_online: '..checks..' checks'
