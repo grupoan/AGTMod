@@ -6,7 +6,7 @@ local Html=require 'lib.BulletTrack.forum_html'
 local Forum={};Forum.__index=Forum
 local ORIGIN='https://www.gtatorcidas.net'
 local LOGIN=ORIGIN..'/forum/login/'
-local MEDIA='https://pub-7fcc46ca4fed4786aab3139dbb3c67b7.r2.dev/prints/'
+local Storage=require 'lib.BulletTrack.r2_prints'
 local function quote(value)assert(not value:find('["\r\n]'),'Caminho invalido');return '"'..value..'"'end
 local function encode(s)return tostring(s):gsub('[^%w%._~%-]',function(c)return string.format('%%%02X',c:byte())end)end
 local function formData(values)
@@ -29,7 +29,7 @@ local function topicURL(value)
 end
 local function fileExists(path)local f=io.open(path,'rb');if f then f:close();return true end;return false end
 local function weekKey(topic,member,week)return 't'..topic..'_m'..member..'_w'..week:gsub('%-','')end
-local function validLink(value)return type(value)=='string' and value:sub(1,#MEDIA)==MEDIA and value:sub(#MEDIA+1):match('^[%w_%-%.]+%.png$')~=nil end
+local function validLink(value)return Storage.isPublicLink(value)end
 local function makeDirectories(path)
     local parent=path:match('^(.*)\\[^\\]+$');if parent and not doesDirectoryExist(parent)then createDirectory(parent)end
     if not doesDirectoryExist(path)then createDirectory(path)end

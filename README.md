@@ -2,6 +2,8 @@
 
 Agenda semanal e atualizações da **versão normal** do mod de administração para GTA Torcidas / MoonLoader.
 
+Na **3.3.1**, prints e mensagens de voz passam a aceitar Oracle Object Storage pela API. Os links publicos de leitura ficam separados da autorizacao de upload. O cliente preserva a leitura dos arquivos antigos no R2, e o forum aceita os novos links. [Detalhes da migracao 3.3.1](docs/update-3.3.1.md).
+
 Na **3.3.0**, `/agt admins` usa um painel compacto no estilo textdraw: grafite e ciano, abas, ícones de voz e paginação. X controla o cursor; arrastar o cabeçalho salva a posição. As seis abas e as confirmações de áudio continuam usando a API existente. [Detalhes do novo painel 3.3.0](docs/update-3.3.0.md).
 
 Na **3.2.3**, a CBF corrige a verificação de conexão que misturava o relógio do GTA com o do Windows e bloqueava ações compartilhadas. As falhas agora mostram o motivo específico. [Detalhes da correção 3.2.3](docs/update-3.2.3.md).

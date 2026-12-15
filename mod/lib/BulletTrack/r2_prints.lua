@@ -3,6 +3,16 @@ local CurlJob = require 'lib.BulletTrack.curl_job'
 local M = {}
 local PRINT = {folder = 'prints', extension = '.png', mime = 'image/png'}
 local VOICE = {folder = 'voice', extension = '.wav', mime = 'audio/wav'}
+local LEGACY_PUBLIC='https://pub-7fcc46ca4fed4786aab3139dbb3c67b7.r2.dev'
+local function oracleBase(value,upload)
+ if type(value)~='string'or#value>2048 then return false end
+ local host,path=value:match('^https://(objectstorage%.[a-z][a-z0-9%-]*%.oraclecloud%.com)(/.*)$')
+ if not host then return false end
+ if path:sub(1,3)=='/p/'then
+  path=path:match('^/p/[%w_%-]+(/n/.*)$');if not path then return false end
+ elseif upload then return false end
+ return path:match('^/n/[%w_%-]+/b/[%w_%-]+/o/admingt$')~=nil
+end
 
 local function media(kind)
     if kind == nil then return PRINT end
@@ -76,7 +86,7 @@ end
 
 local function readConfig(readOnly)
     if M.remote then return M.remote end
-    if M.remoteSession then return nil,M.remoteStatus or 'Aguardando os dados do R2 pela API.'end
+    if M.remoteSession then return nil,M.remoteStatus or 'Aguardando o armazenamento pela API.'end
     local dir = configDirectory()
     local file = io.open(dir .. 'R2Prints.ini', 'r')
     if not file then
@@ -177,6 +187,39 @@ function M.publicLink(digest, kind)
     return config.publicUrl .. '/' .. objectKey(asset, digest)
 end
 
+-- Read old hashes from R2 when they have not been copied to Oracle.
+function M.publicLinks(digest,kind)
+ local first,err=M.publicLink(digest,kind);if not first then return nil,err end
+ local config=readConfig(true);local result={first};local asset=media(kind)
+ for _,base in ipairs(config.fallbackPublicUrls or{})do result[#result+1]=base..'/'..objectKey(asset,digest)end
+ return result
+end
+function M.isPublicLink(value)
+ if type(value)~='string'then return false end
+ if value:sub(1,#LEGACY_PUBLIC+8)==LEGACY_PUBLIC..'/prints/'then
+  return value:sub(#LEGACY_PUBLIC+9):match('^[%w_%-%.]+%.png$')~=nil
+ end
+ local base,digest=value:match('^(https://.-)/prints/(%x+)%.png$')
+ return base~=nil and#digest==64 and not base:find('/p/',1,true)and oracleBase(base,false)
+end
+function M.startDownload(digest,outPath,kind,maxBytes,timeout)
+ local urls,err=M.publicLinks(digest,kind);if not urls then return nil,err end
+ local function begin(url)
+  local args=string.format('--globoff --fail --proto "=https" --connect-timeout 8 --max-filesize %d --url "%s"',maxBytes,url)
+  return CurlJob.start(args,outPath,timeout,true)
+ end
+ local transfer;transfer,err=begin(urls[1]);if not transfer then return nil,err end
+ return {transfer=transfer,out=transfer.out or outPath,urls=urls,index=1,begin=begin}
+end
+function M.pollDownload(job,discard)
+ if not CurlJob.poll(job.transfer)then return false end
+ if not discard and job.transfer.exitCode~=0 and job.index<#job.urls then
+  job.index=job.index+1;local nextTransfer=job.begin(job.urls[job.index])
+  if nextTransfer then os.remove(job.transfer.out);job.transfer=nextTransfer;job.out=nextTransfer.out or job.out;return false end
+ end
+ job.exitCode=job.transfer.exitCode;return true
+end
+
 function M.fileDigest(path)
     local file = io.open(path, 'rb')
     if not file then return nil end
@@ -206,13 +249,21 @@ function M.start(path, outPath, kind)
     if not ok or not digest then return nil, 'Falha ao calcular SHA-256 do arquivo' end
 
     local key = objectKey(asset, digest)
-    local url = config.endpoint .. '/' .. config.bucket .. '/' .. key
+    local url = config.provider=='oci'and(config.uploadUrl..'/'..key)or(config.endpoint..'/'..config.bucket..'/'..key)
     -- Treat brackets in the GTA installation path as literal characters.
-    local args = string.format('--globoff --config "%s" --aws-sigv4 "aws:amz:auto:s3" --fail-with-body --include ' ..
-        '--suppress-connect-headers --connect-timeout 10 --retry 2 --header "Expect:" ' ..
-        '--header "Content-Type: %s" --header "x-amz-content-sha256: %s" --upload-file "%s" --url "%s"',
-        config.inline and '-'or config.credentials, asset.mime, digest, path, url)
-    local transfer, err = CurlJob.start(args, outPath, 180,false,config.inline)
+    local args,input
+    if config.provider=='oci'then
+        args=string.format('--globoff --config - --fail-with-body --include --suppress-connect-headers ' ..
+            '--connect-timeout 10 --retry 2 --header "Expect:" --header "Content-Type: %s" --upload-file "%s"',asset.mime,path)
+        input='url = "'..url..'"\n'
+    else
+        args=string.format('--globoff --config "%s" --aws-sigv4 "aws:amz:auto:s3" --fail-with-body --include ' ..
+            '--suppress-connect-headers --connect-timeout 10 --retry 2 --header "Expect:" ' ..
+            '--header "Content-Type: %s" --header "x-amz-content-sha256: %s" --upload-file "%s" --url "%s"',
+            config.inline and '-'or config.credentials,asset.mime,digest,path,url)
+        input=config.inline
+    end
+    local transfer, err = CurlJob.start(args, outPath, 180,false,input)
     if not transfer then return nil, err end
     return {transfer = transfer, out = outPath, phase = 'put', digest = digest, mime = asset.mime, publicLink = config.publicUrl .. '/' .. key}
 end
@@ -230,7 +281,7 @@ function M.poll(job)
             local ready,err=M.start(job.path,job.outPath,job.kind)
             if not ready then job.error=err;return true end
             for key,value in pairs(ready)do job[key]=value end
-        elseif not M.remoteSession or os.time()-job.waitingAt>30 then job.error=M.remoteStatus or'Falha ao obter o R2 na API.';return true
+        elseif not M.remoteSession or os.time()-job.waitingAt>30 then job.error=M.remoteStatus or'Falha ao obter o armazenamento na API.';return true
         else return false end
     end
     if job.link or job.error then return true end
@@ -239,7 +290,7 @@ function M.poll(job)
 
     local status = responseStatus(transfer)
     if transfer.exitCode ~= 0 or not status or status < 200 or status >= 300 then
-        local detail = job.phase == 'put' and 'Envio S3' or 'Leitura publica'
+        local detail = job.phase == 'put' and 'Envio ao armazenamento' or 'Leitura publica'
         local s3code = job.phase == 'put' and (transfer.body or ''):match('<Code>([%w_]+)</Code>') or nil
         job.error = string.format('%s falhou (HTTP %s, curl %s%s)', detail, tostring(status or '-'),
             tostring(transfer.exitCode), s3code and ', ' .. s3code or '')
@@ -264,6 +315,19 @@ function M.poll(job)
 end
 
 function M.useRemote(value)
+ if type(value)=='table'and value.provider=='oci'then
+  if not oracleBase(value.uploadUrl,true)or not oracleBase(value.publicUrl,false)or value.publicUrl:find('/p/',1,true) then return false end
+  local function resource(url)return url:match('(/n/.*)$')end
+  if value.uploadUrl:match('^https://([^/]+)')~=value.publicUrl:match('^https://([^/]+)')or resource(value.uploadUrl)~=resource(value.publicUrl)then return false end
+  local fallbacks={}
+  if value.fallbackPublicUrls~=nil then
+   if type(value.fallbackPublicUrls)~='table'or#value.fallbackPublicUrls>1 then return false end
+   for _,url in ipairs(value.fallbackPublicUrls)do if url~=LEGACY_PUBLIC then return false end;fallbacks[#fallbacks+1]=url end
+  end
+  M.remote={provider='oci',uploadUrl=value.uploadUrl,publicUrl=value.publicUrl,fallbackPublicUrls=fallbacks}
+  M.remoteStatus='Oracle Cloud configurada pela API (somente em memoria).';return true
+ end
+ if type(value)=='table'and value.provider~=nil and value.provider~='r2'then return false end
  if type(value)~='table'or type(value.accessKey)~='string'or not value.accessKey:match('^[%w_%-]+$')or#value.accessKey<16
  or type(value.secretKey)~='string'or#value.secretKey<32 or not value.secretKey:match('^[%w_%-]+$')
  or type(value.endpoint)~='string'or(not value.endpoint:match('^https://%x+%.r2%.cloudflarestorage%.com$')and not value.endpoint:match('^https://%x+%.[%a]+%.r2%.cloudflarestorage%.com$'))
@@ -283,7 +347,7 @@ function M.updateRemote(session)
     M.remoteRetry=0
    else
     if ok and type(data)=='table'and data.error=='unauthorized'and not job.connect then M.clientConnection=nil;M.legacyConnection=nil;M.skipSaved=true end
-    M.remoteStatus=job.connect and'Falha ao vincular a credencial instalada na API. Tentando novamente.'or'R2 indisponivel na API. Confira as variaveis na Vercel.';M.remoteRetry=os.time()+30
+    M.remoteStatus=job.connect and'Falha ao vincular a credencial instalada na API. Tentando novamente.'or'Armazenamento indisponivel na API. Confira as variaveis na Vercel.';M.remoteRetry=os.time()+30
    end
   end
  end
@@ -298,8 +362,8 @@ function M.updateRemote(session)
   if M.remoteJob then M.remoteJob.session=session;M.remoteJob.connect=true;M.remoteStatus='Vinculando automaticamente a credencial instalada...'end
   return
  end
- M.remoteJob=CurlJob.start('--config - --fail --proto "=https" --connect-timeout 5 --max-filesize 8192 "'..cfg.Endpoint:gsub('/$','')..'/api/storage"','.json',10,false,'request = "POST"\nheader = "Authorization: Bearer '..cfg.Token..'"\n')
- if M.remoteJob then M.remoteJob.session=session;M.remoteStatus='Buscando dados do R2 na API...'end
+ M.remoteJob=CurlJob.start('--config - --fail --proto "=https" --connect-timeout 5 --max-filesize 8192 "'..cfg.Endpoint:gsub('/$','')..'/api/storage"','.json',10,false,'request = "POST"\nheader = "Authorization: Bearer '..cfg.Token..'"\nheader = "X-AGT-Storage-Protocol: 2"\n')
+ if M.remoteJob then M.remoteJob.session=session;M.remoteStatus='Buscando armazenamento na API...'end
 end
 
 return M

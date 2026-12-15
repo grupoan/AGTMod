@@ -2,9 +2,9 @@ local ticks,seconds=1000,1000
 local jobs,encoded={},{}
 local device={rate=22050,maxBytes=882000,maxSeconds=20,play=function()return{}end,stopPlayback=function()return true end}
 package.preload['lib.BulletTrack.voice_device']=function()return device end
-package.preload['lib.BulletTrack.r2_prints']=function()return {poll=function()return false end,fileDigest=function()return string.rep('a',64)end,publicLink=function()return'https://example.com/audio.wav'end}end
 local curl={start=function(args,path,timeout,keep,input)local j={args=args,out='nonexistent-test-audio.wav',input=input,exitCode=0};jobs[#jobs+1]=j;return j end,poll=function(j)return j.done end}
 package.preload['lib.BulletTrack.curl_job']=function()return curl end
+package.preload['lib.BulletTrack.r2_prints']=function()return {poll=function()return false end,fileDigest=function()return string.rep('a',64)end,publicLink=function()return'https://example.com/audio.wav'end,startDownload=function(_,path,_,_,timeout)return curl.start('fixture-download',path,timeout,true)end,pollDownload=curl.poll}end
 package.preload['lib.BulletTrack.obs_codec']=function()return {tick=function()return ticks end,elapsed=function(a,b)return(a-b)%4294967296 end}end
 package.path='mod/?.lua;'..package.path
 local M=require 'lib.BulletTrack.voice_message'

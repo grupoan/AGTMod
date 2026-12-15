@@ -1,5 +1,5 @@
 -- AdminGT: prints de evento (CF, X5, CAMP).
--- Print pelo F8 do SA-MP, envio ao Cloudflare R2 pelo curl.exe do Windows (sem janela)
+-- Print pelo F8 do SA-MP, envio ao armazenamento configurado pela API pelo curl.exe do Windows (sem janela)
 -- e registro em um .txt por semana, separado por data.
 local ffi = require 'ffi'
 local R2 = require 'lib.BulletTrack.r2_prints'

@@ -146,7 +146,7 @@ function Share:start(directory, sender, target)
                         local job, uploadError = R2.start(path, directory .. '\\share-upload.txt')
                         if not job then error(uploadError, 0) end
                         self.upload = {job = job, sender = playerName(sender), target = target}
-                        self.message('Print capturado. Enviando ao R2...')
+                        self.message('Print capturado. Enviando ao armazenamento...')
                         return
                     end
                 end
@@ -209,8 +209,7 @@ function Share:update(directory)
         if url then
             self.serial = self.serial + 1
             local path = directory .. '\\share-view-' .. tostring(self.serial) .. '.png'
-            local args = string.format('--fail --proto "=https" --connect-timeout 8 --max-filesize %d --url "%s"', MAX_BYTES, url)
-            local job, downloadError = CurlJob.start(args, path, 30, true)
+            local job, downloadError = R2.startDownload(item.digest,path,nil,MAX_BYTES,30)
             if job then self.download = job else self.viewerStatus = downloadError end
         else
             self.viewerStatus = err
@@ -218,7 +217,7 @@ function Share:update(directory)
     end
 
     local download = self.download
-    if not download or not CurlJob.poll(download) then return end
+    if not download or not R2.pollDownload(download,download.discard) then return end
     self.download = nil
     if not download.discard and self.viewer.v then
         local width, height

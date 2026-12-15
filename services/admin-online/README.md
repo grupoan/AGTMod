@@ -58,6 +58,16 @@ Configure na Vercel as cinco variaveis `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY
 
 O mod busca esses dados ao conectar e os mantem somente em memoria. O curl recebe as credenciais pela entrada padrao; `R2Credentials.curl` deixa de ser necessario nos novos pacotes. `/api/health` informa `teamSchema` e `storageConfigured` sem divulgar segredos. As variaveis de Redis permanecem exclusivas do servidor e nunca sao devolvidas ao mod.
 
+## Armazenamento Oracle Cloud
+
+Configure `STORAGE_PROVIDER=oci`, `OCI_UPLOAD_URL` e `OCI_PUBLIC_URL` na Vercel e faca redeploy. O upload deve usar uma PAR de escrita restrita ao prefixo `admingt/`, sem permissao de listar objetos. A leitura usa uma URL nativa publica terminada em `/n/NAMESPACE/b/BUCKET/o/admingt`, sem token PAR. Use um bucket dedicado ao mod com visibilidade `ObjectReadWithoutList`; nao torne publico um bucket compartilhado com outros sistemas.
+
+O bucket e a regiao dos dois enderecos devem coincidir. A chave PEM de assinatura da conta Oracle nao e necessaria na API nem no mod. Nunca inclua a URL privada de upload no GitHub. Registre a expiracao da PAR na operacao do servidor e substitua `OCI_UPLOAD_URL` antes dela expirar. Essa renovacao nao muda os links publicos ja publicados.
+
+Clientes 3.3.1 enviam `X-AGT-Storage-Protocol: 2` e recebem `{provider: "oci", uploadUrl, publicUrl, fallbackPublicUrls}`. A versao anterior recebe o formato R2 durante a transicao. Mantenha `R2_*` para o bootstrap de credenciais ja instaladas, os clientes antigos e a leitura dos objetos anteriores. O cliente atual reconhece como origem legada o bucket R2 publico original deste projeto. Atualize todos os admins para que eles possam abrir os novos prints e ouvir os novos audios Oracle.
+
+Nenhum objeto antigo e removido ou copiado automaticamente. O mod verifica MIME e SHA-256 antes de mostrar um print ou reproduzir um audio. Se o download Oracle falhar, tenta a origem R2 legada e mantem a mesma verificacao de integridade.
+
 ## Testes locais
 
 ```powershell

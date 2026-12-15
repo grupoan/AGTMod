@@ -198,7 +198,7 @@ function Voice:update(held, enabled, canRecord, directory)
 
     if self.playing and clock.elapsed(now, self.playing.started) >= self.playing.duration + 150 then self:stopPlayback() end
     local download = self.download
-    if download and CurlJob.poll(download.job) then
+    if download and R2.pollDownload(download.job,download.discard) then
         local expired = os.time() > download.item.expires
         if expired then self:onlineReceipt(download.item,'failed','expired')end
         if download.discard or expired or not enabled or (not self.playing and not self.record) then
@@ -235,8 +235,7 @@ function Voice:update(held, enabled, canRecord, directory)
             if url then
                 self.serial = self.serial + 1
                 local path = directory .. '\\voice-recv-' .. self.serial .. '.wav'
-                local args = string.format('--fail --proto "=https" --connect-timeout 8 --max-filesize %d --url "%s"', MAX_FILE, url)
-                local job, problem = CurlJob.start(args, path, 20, true)
+                local job, problem = R2.startDownload(item.digest,path,'voice',MAX_FILE,20)
                 if job then self.download = {job = job, item = item} else self:onlineReceipt(item,'failed','download');self.message(problem) end
             else
                 self:onlineReceipt(item,'failed','download');self.message(err)

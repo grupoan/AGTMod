@@ -1,8 +1,8 @@
 script_name("AdminGT")
 script_description("Exibe a trajetória dos disparos")
 script_author("Dima_Fax")
-script_version_number(80)
-script_version("3.3.0")
+script_version_number(81)
+script_version("3.3.1")
 script_dependencies("SAMPFUNCS", "SAMP.lua")
 require("lib.moonloader")
 require("lib.sampfuncs")
@@ -1969,7 +1969,7 @@ local function captureEventPrint(event, which)
 	end
 	event[which .. "Path"] = path
 	saveEventState()
-	eventMessage("Print de " .. label .. " feito (" .. path:match("[^\\]+$") .. "). Enviando ao Cloudflare R2...")
+	eventMessage("Print de " .. label .. " feito (" .. path:match("[^\\]+$") .. "). Enviando ao armazenamento...")
 	startEventUpload(event, which)
 	saveEventState()
 end
